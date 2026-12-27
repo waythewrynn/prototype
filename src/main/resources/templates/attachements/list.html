@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Facturation & Attachements', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div th:if="${accessDenied}" class="v3-surface p-5 text-center text-muted">
+        Confidentialité des prix (HYP-11) : Le rôle <strong>Chef de Chantier</strong> n'a pas accès à la facturation.
+    </div>
+
+    <div th:unless="${accessDenied}">
+        <div class="v3-page-header">
+            <div>
+                <div class="v3-page-kicker">Facturation</div>
+                <h1 class="v3-page-title">Attachements</h1>
+                <div class="v3-page-subtitle">Regroupement tarifaire Gaps &amp; Islands sur RJ validés uniquement (opérations non facturables exclues)</div>
+            </div>
+        </div>
+
+        <div class="v3-surface p-4 v3-section-gap" th:if="${isChefGroupe}">
+            <div class="fw-semibold mb-3" style="font-size:14px;">Générer un Attachement (Mensuel ou Final)</div>
+            <form th:action="@{/attachements/generate}" method="post" class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="v3-label">Projet</label>
+                    <select name="projetId" class="v3-input" required>
+                        <option th:each="p : ${projets}" th:value="${p.id}"
+                                th:text="${p.nom + ' (' + p.modeFacturation.label + ')'}"></option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="v3-label">Type</label>
+                    <select name="type" class="v3-input" required>
+                        <option value="MENSUEL">Mensuel</option>
+                        <option value="FINAL">Final (Fin de projet)</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="v3-label">Mois (si Mensuel)</label>
+                    <input type="month" name="mois" class="v3-input" th:value="${currentMonth}"/>
+                </div>
+                <div class="col-md-2">
+                    <button class="btn-v3-primary w-100">Générer</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="v3-surface overflow-hidden">
+            <div class="table-responsive">
+                <table class="v3-table">
+                    <thead>
+                    <tr>
+                        <th>Projet</th><th>Client / Contrat</th><th>Type</th><th>Période</th><th>Rév.</th><th>Statut</th><th class="v3-num">Montant Total (DA)</th><th class="v3-num">Action</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="a : ${attachements}">
+                        <td><a th:href="@{/projets/{id}(id=${a.projet.id})}" class="v3-link" th:text="${a.projet.nom}"></a></td>
+                        <td class="small text-muted" th:text="${a.projet.externalClientNom + ' · ' + a.projet.externalContratRef}"></td>
+                        <td th:text="${a.type.label}"></td>
+                        <td class="small text-muted" th:text="${a.periodeDebut + ' → ' + a.periodeFin}"></td>
+                        <td><span class="badge-soft badge-neutral" th:text="'v' + ${a.revision}"></span></td>
+                        <td>
+                            <span class="badge-soft"
+                                  th:classappend="${a.statut.name() == 'EMIS'} ? 'badge-ok' : (${a.statut.name() == 'REVU'} ? 'badge-info' : (${a.statut.name() == 'ANNULE'} ? 'badge-danger' : 'badge-neutral'))"
+                                  th:text="${a.statut.label}"></span>
+                            <span th:if="${a.aRecalculer}" class="badge-soft badge-warn ms-1">À recalculer</span>
+                        </td>
+                        <td class="v3-num fw-semibold" th:text="${#numbers.formatDecimal(a.montantTotal, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                        <td class="v3-num">
+                            <a th:href="@{/attachements/{id}(id=${a.id})}" class="btn-v3-secondary btn-v3-sm">Détails</a>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Référentiel Puits', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">Référentiels</div>
+            <h1 class="v3-page-title">Puits &amp; Coordonnées</h1>
+            <div class="v3-page-subtitle">Puits actifs et historiques de référence utilisés pour la corrélation géographique (DEC-05)</div>
+        </div>
+    </div>
+
+    <div class="v3-surface p-4 v3-section-gap" th:if="${isSuperIntendant}">
+        <div class="fw-semibold mb-3" style="font-size:14px;">Créer un Nouveau Puits</div>
+        <form th:action="@{/referentiels/puits}" method="post" class="row g-3 align-items-end">
+            <div class="col-md-2"><label class="v3-label">Nom Puits</label><input name="nom" class="v3-input" placeholder="HMD-206" required/></div>
+            <div class="col-md-3"><label class="v3-label">Bassin / Zone</label><input name="bassin" class="v3-input" placeholder="Hassi Messaoud" required/></div>
+            <div class="col-md-2"><label class="v3-label">Latitude</label><input name="latitude" type="number" step="0.0001" class="v3-input" value="31.6900" required/></div>
+            <div class="col-md-2"><label class="v3-label">Longitude</label><input name="longitude" type="number" step="0.0001" class="v3-input" value="6.0800" required/></div>
+            <div class="col-md-2"><label class="v3-label">Prof. Cible (m)</label><input name="profondeurCible" type="number" class="v3-input" value="2800" required/></div>
+            <div class="col-md-1"><button class="btn-v3-primary w-100">Créer</button></div>
+        </form>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead><tr><th>Nom</th><th>Bassin</th><th>GPS (Lat, Lon)</th><th class="v3-num">Prof. Cible</th><th>Type</th><th class="v3-num">Durée Hist.</th><th class="v3-num">Étages Litho</th></tr></thead>
+                <tbody>
+                <tr th:each="p : ${puitsList}">
+                    <td class="fw-semibold" th:text="${p.nom}"></td>
+                    <td th:text="${p.bassin}"></td>
+                    <td><code th:text="${p.latitude + ', ' + p.longitude}"></code></td>
+                    <td class="v3-num" th:text="${p.profondeurCible + ' m'}"></td>
+                    <td>
+                        <span th:if="${p.historiqueTermine}" class="badge-soft badge-neutral">Puits Référence Terminé</span>
+                        <span th:unless="${p.historiqueTermine}" class="badge-soft badge-info">Puits Projet Actif</span>
+                    </td>
+                    <td class="v3-num" th:text="${p.dureeProductionJours != null ? p.dureeProductionJours + ' j' : '—'}"></td>
+                    <td class="v3-num" th:text="${#lists.size(p.lithologiesReference) + ' étages'}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

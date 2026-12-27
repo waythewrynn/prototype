@@ -1,0 +1,6 @@
+# Rust / Cargo build artifacts
+/target/
+*.pdb
+
+# Tauri v2 auto-generated capability schemas
+/gen/schemas/

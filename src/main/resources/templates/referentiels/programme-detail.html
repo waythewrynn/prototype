@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Services du Programme', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">
+                <a th:href="@{/referentiels/contrats}" class="v3-link">Contrats</a>
+                <span class="mx-1">/</span>
+                <a th:href="@{/referentiels/contrats/{id}(id=${contrat.id()})}" class="v3-link" th:text="${contrat.reference()}">Contrat</a>
+                <span class="mx-1">/</span>
+                <span th:text="${programme.code()}">Programme</span>
+            </div>
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
+                <h1 class="v3-page-title" th:text="${programme.libelle()}">Programme</h1>
+                <span class="badge-soft badge-neutral" th:text="${programme.code()}"></span>
+                <span class="badge-soft badge-info">Chargement automatique depuis Facturation (ACL)</span>
+            </div>
+            <div class="v3-page-subtitle" th:text="${programme.description() != null ? programme.description() : contrat.clientNom()}"></div>
+        </div>
+        <a th:href="@{/referentiels/contrats/{id}(id=${contrat.id()})}" class="btn-v3-secondary">← Retour Programmes</a>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color:#f1f5f9 !important;">
+            <div>
+                <span class="fw-semibold" style="font-size:14px;">Catalogue des Services du Programme</span>
+                <div class="small text-muted">Services synchronisés automatiquement depuis l'application Facturation (certains codes peuvent être partagés entre plusieurs programmes).</div>
+            </div>
+            <span class="badge-soft badge-info" th:text="${#lists.size(services) + ' service(s)'}"></span>
+        </div>
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Désignation / Libellé</th>
+                    <th>Catégorie</th>
+                    <th>Unité</th>
+                    <th th:if="${canSeePrices}" class="v3-num">Prix Unitaire (DA)</th>
+                    <th>Forfait</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="s : ${services}">
+                    <td><code th:text="${s.code()}"></code></td>
+                    <td class="fw-semibold" th:text="${s.designation()}"></td>
+                    <td class="text-muted" th:text="${s.categorie()}"></td>
+                    <td th:text="${s.unite()}"></td>
+                    <td th:if="${canSeePrices}" class="v3-num fw-semibold"
+                        th:text="${#numbers.formatDecimal(s.prixUnitaire(), 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                    <td>
+                        <span th:if="${s.forfait()}" class="badge-soft badge-info" th:text="${s.forfaitMode() != null ? s.forfaitMode().label : 'FT'}"></span>
+                        <span th:unless="${s.forfait()}" class="text-muted">—</span>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(services)}">
+                    <td th:colspan="${canSeePrices ? 6 : 5}" class="text-muted">Aucun service défini dans ce programme.</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

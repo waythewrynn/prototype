@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title th:text="${title} + ' — E.NA.GEO SGPF'">E.NA.GEO — SGPF</title>
+    <link th:href="@{/vendor/bootstrap/css/bootstrap.min.css}" rel="stylesheet"/>
+    <link th:href="@{/vendor/bootstrap-icons/font/bootstrap-icons.min.css}" rel="stylesheet"/>
+    <link th:href="@{/css/sgpf.css}" rel="stylesheet"/>
+    <link th:href="@{/css/feedback-annotator.css}" rel="stylesheet"/>
+    <script th:inline="javascript">
+        window.SGPF_CTX = (/*[[@{/}]]*/ '/').replace(/\/$/, '');
+    </script>
+</head>
+<body>
+<th:block th:fragment="emptyScripts"></th:block>
+
+<th:block th:fragment="scripts">
+    <script th:src="@{/vendor/bootstrap/js/bootstrap.bundle.min.js}"></script>
+    <script th:src="@{/vendor/modern-screenshot/modern-screenshot.umd.js}"></script>
+    <script th:src="@{/js/feedback-annotator.js}"></script>
+    <script>
+        function toggleV3Acc(btn) {
+            const ul = btn.nextElementSibling;
+            const icon = btn.querySelector('.v3-acc-icon');
+            const isHidden = ul.style.display === 'none';
+            ul.style.display = isHidden ? 'block' : 'none';
+            if (icon) icon.textContent = isHidden ? '−' : '+';
+        }
+    </script>
+</th:block>
+</body>
+</html>

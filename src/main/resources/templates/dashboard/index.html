@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Monitoring & Dashboard', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">Direction Générale · Exercice 2026</div>
+            <h1 class="v3-page-title">Tableau de bord de production</h1>
+            <div class="v3-page-subtitle">Avancement pondéré (DEC-03) · Retard net vs OSD après déduction Stand-by client (DEC-01)</div>
+        </div>
+        <div th:if="${!globalAccess}">
+            <span class="badge-soft badge-info">Vue opérationnelle (Le Directeur dispose de la vue consolidée)</span>
+        </div>
+    </div>
+
+    <!-- Airy Inline Filter Bar -->
+    <div class="v3-surface p-4 v3-section-gap">
+        <form th:action="@{/dashboard}" method="get" class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <label class="v3-label">Périmètre Projet</label>
+                <select name="projetId" class="v3-input">
+                    <option value="">Tous les projets</option>
+                    <option th:each="p : ${allProjets}" th:value="${p.id}" th:text="${p.nom}"
+                            th:selected="${selectedProjetId != null && selectedProjetId == p.id}"></option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="v3-label">Contrat</label>
+                <select name="contratId" class="v3-input">
+                    <option value="">Tous les contrats</option>
+                    <option th:each="c : ${allContrats}" th:value="${c.id()}" th:text="${c.reference() + ' — ' + c.clientNom()}"
+                            th:selected="${selectedContratId != null && selectedContratId == c.id()}"></option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="v3-label">Granularité</label>
+                <select name="granularity" class="v3-input">
+                    <option value="MOIS" th:selected="${granularity == 'MOIS'}">Par Mois</option>
+                    <option value="JOUR" th:selected="${granularity == 'JOUR'}">Par Jour</option>
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="v3-label">Du</label>
+                <input type="date" name="dateFrom" class="v3-input" th:value="${dateFrom}"/>
+            </div>
+            <div class="col-md-1">
+                <label class="v3-label">Au</label>
+                <input type="date" name="dateTo" class="v3-input" th:value="${dateTo}"/>
+            </div>
+            <div class="col-md-2 d-flex gap-2">
+                <button class="btn-v3-primary flex-grow-1">Filtrer</button>
+                <a th:href="@{/dashboard}" class="btn-v3-secondary">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Airy KPI Strip -->
+    <div class="v3-kpi-grid">
+        <div class="v3-kpi-card">
+            <div class="v3-kpi-label">Projets suivis</div>
+            <div class="v3-kpi-value" th:text="${summary.totalProjets()}">0</div>
+            <div class="v3-kpi-sub" th:text="${summary.projetsEnCours() + ' en cours · ' + summary.projetsTermines() + ' terminé(s)'}"></div>
+        </div>
+        <div class="v3-kpi-card">
+            <div class="v3-kpi-label">Avancement moyen (DEC-03)</div>
+            <div class="v3-kpi-value" style="color:#166534;" th:text="${summary.averageAvancementPct() + ' %'}">0 %</div>
+            <div class="v3-kpi-sub">Pondéré par durée de phase</div>
+        </div>
+        <div class="v3-kpi-card">
+            <div class="v3-kpi-label">Retard net vs OSD (DEC-01)</div>
+            <div class="v3-kpi-value" th:text="${summary.totalRetardNetJours() + ' j'}">0 j</div>
+            <div class="v3-kpi-sub" th:text="'Déduit : ' + ${summary.totalJoursImprevusDeductibles()} + ' j Stand-by'"></div>
+        </div>
+        <div class="v3-kpi-card">
+            <div class="v3-kpi-label">Métrage foré (validé)</div>
+            <div class="v3-kpi-value" th:text="${summary.totalMetersDrilled() + ' m'}">0 m</div>
+            <div class="v3-kpi-sub" th:text="'NPT interne : ' + ${summary.totalNptHeures()} + ' h'"></div>
+        </div>
+        <div class="v3-kpi-card" th:if="${canSeePrices}">
+            <div class="v3-kpi-label">Facturation émise</div>
+            <div class="v3-kpi-value" style="color:#1d4ed8; font-size:21px;"
+                 th:text="${#numbers.formatDecimal(summary.totalMontantEmis(), 1, 'WHITESPACE', 2, 'COMMA') + ' DA'}">0 DA</div>
+            <div class="v3-kpi-sub"
+                 th:text="'En attente : ' + ${#numbers.formatDecimal(summary.totalMontantBrouillonRevu(), 1, 'WHITESPACE', 2, 'COMMA')} + ' DA'"></div>
+        </div>
+    </div>
+
+    <!-- Per-Project Table -->
+    <div class="v3-surface overflow-hidden v3-section-gap">
+        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color:#f1f5f9 !important;">
+            <span class="fw-semibold" style="font-size:14px;">Suivi détaillé par projet</span>
+            <span class="text-muted small">Calculé exclusivement sur RJ validés</span>
+        </div>
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead>
+                <tr>
+                    <th>Projet &amp; Puits</th>
+                    <th>Statut</th>
+                    <th>Fenêtre OSD</th>
+                    <th>Avancement</th>
+                    <th class="v3-num">Retard Brut</th>
+                    <th class="v3-num">Imprévus</th>
+                    <th>Retard Net</th>
+                    <th class="v3-num">Métrage</th>
+                    <th class="v3-num">NPT (h)</th>
+                    <th th:if="${canSeePrices}" class="v3-num">Émis (DA)</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="r : ${summary.projects()}">
+                    <td>
+                        <a th:href="@{/projets/{id}(id=${r.projetId()})}" class="v3-link" th:text="${r.nom()}"></a>
+                        <div class="small text-muted" th:text="${r.puitsNom() + ' · ' + r.contratRef()}"></div>
+                    </td>
+                    <td><span class="badge-soft badge-info" th:text="${r.statut().label}"></span></td>
+                    <td class="small text-muted" th:text="${r.odsDebut() + ' → ' + r.odsFin()}"></td>
+                    <td style="min-width:140px;">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="flex-grow-1 rounded-pill overflow-hidden" style="height:6px; background:#f1f5f9;">
+                                <div class="h-100 rounded-pill" style="background:#1d4ed8;" th:style="'width:' + ${r.avancementPct()} + '%; background:#1d4ed8;'"></div>
+                            </div>
+                            <small class="fw-semibold" th:text="${r.avancementPct() + '%'}"></small>
+                        </div>
+                    </td>
+                    <td class="v3-num" th:text="${r.retardBrutJours() + ' j'}"></td>
+                    <td class="v3-num" style="color:#166534;" th:text="'-' + ${r.joursImprevusDeductibles()} + ' j'"></td>
+                    <td>
+                        <span class="badge-soft"
+                              th:classappend="${r.retardNetJours() > 0} ? 'badge-danger' : 'badge-ok'"
+                              th:text="${r.retardNetJours() + ' j'}"></span>
+                    </td>
+                    <td class="v3-num" th:text="${r.metersDrilled() + ' m'}"></td>
+                    <td class="v3-num" th:text="${r.nptHeures() + ' h'}"></td>
+                    <td th:if="${canSeePrices}" class="v3-num fw-semibold"
+                        th:text="${#numbers.formatDecimal(r.montantEmis(), 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Bottom 2-Column Row -->
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="v3-surface overflow-hidden h-100">
+                <div class="px-4 py-3 border-bottom" style="border-color:#f1f5f9 !important;">
+                    <span class="fw-semibold" style="font-size:14px;"
+                          th:text="${granularity == 'JOUR'} ? 'Activité Quotidienne (RJ Validés)' : 'Activité Mensuelle (RJ Validés)'"></span>
+                </div>
+                <table class="v3-table v3-table-compact">
+                    <thead>
+                    <tr><th>Période</th><th class="v3-num">RJ Validés</th><th class="v3-num">Métrage (m)</th><th class="v3-num">NPT (h)</th><th class="v3-num">Imprévus (h)</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="pt : ${summary.monthlyActivity()}">
+                        <td><code th:text="${pt.periodeLabel()}"></code></td>
+                        <td class="v3-num" th:text="${pt.rjCount()}"></td>
+                        <td class="v3-num" th:text="${pt.metersDrilled()}"></td>
+                        <td class="v3-num" th:text="${pt.nptHeures()}"></td>
+                        <td class="v3-num" th:text="${pt.imprevusHeures()}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="v3-surface p-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <span class="fw-semibold" style="font-size:14px;">KPI Avancés (Phase 2)</span>
+                    <span class="badge-soft badge-neutral">À définir ultérieurement</span>
+                </div>
+                <p class="small text-muted mb-3">
+                    Conformément à l'atelier client, les formules KPI avancées sont réservées pour l'étape suivante (après confirmation de <code>DEC-04</code> avec le Directeur) :
+                </p>
+                <ul class="small text-muted mb-0 ps-3 d-flex flex-column gap-2">
+                    <li><strong>Taux NPT consolidé (%) :</strong> <code>Heures NPT ÷ (24h × jours d'activité)</code> — à confirmer (DEC-04).</li>
+                    <li><strong>Coût au mètre foré (DA/m)</strong> par bassin et par appareil.</li>
+                    <li><strong>Benchmark inter-puits &amp; performance ROP moyenne</strong>.</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Projets & Planification', ~{::#page-content}, ~{::#page-scripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">Gestion de Projet</div>
+            <h1 class="v3-page-title">Projets de forage &amp; suivi</h1>
+            <div class="v3-page-subtitle">Planification OSD, phases, devis/avenants et accès direct aux Rapports Journaliers</div>
+        </div>
+        <button th:if="${isSuperIntendant}" class="btn-v3-primary" data-bs-toggle="modal" data-bs-target="#createProjetModal">
+            <i class="bi bi-plus-lg"></i>Nouveau Projet
+        </button>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead>
+                <tr>
+                    <th>Projet &amp; Puits</th>
+                    <th>Contrat / Programme (ACL)</th>
+                    <th>Facturation</th>
+                    <th>Fenêtre OSD</th>
+                    <th>Avancement</th>
+                    <th>Statut</th>
+                    <th class="v3-num">Actions</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="p : ${projets}">
+                    <td>
+                        <a th:href="@{/projets/{id}(id=${p.id})}" class="v3-link" th:text="${p.nom}"></a>
+                        <div class="small text-muted mt-1">
+                            Puits <strong th:text="${p.puits.nom}"></strong>
+                            <span th:if="${p.dateDebutPrevue != null}" th:text="' · Prév. ' + ${p.dateDebutPrevue} + ' → ' + ${p.dateFinPrevue}"></span>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="fw-semibold" th:text="${p.externalContratRef}"></div>
+                        <div class="small text-muted" th:text="${p.externalProgrammeLibelle}"></div>
+                    </td>
+                    <td><span class="badge-soft badge-neutral" th:text="${p.modeFacturation.label}"></span></td>
+                    <td class="small">
+                        <span th:if="${p.ods != null}">
+                            <code th:text="${p.ods.reference}"></code>
+                            <div class="text-muted" th:text="${p.ods.dateDebut + ' → ' + p.ods.dateFin}"></div>
+                        </span>
+                        <span th:unless="${p.ods != null}" class="text-muted">Non défini</span>
+                    </td>
+                    <td style="min-width: 140px;">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="flex-grow-1 rounded-pill overflow-hidden" style="height:6px; background:#f1f5f9;">
+                                <div class="h-100 rounded-pill" th:style="'width:' + ${progressByProjet[p.id]} + '%; background:#1d4ed8;'"></div>
+                            </div>
+                            <small class="fw-semibold" th:text="${progressByProjet[p.id] + '%'}"></small>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge-soft"
+                              th:classappend="${p.statut.name() == 'EN_COURS'} ? 'badge-info' : (${p.statut.name() == 'TERMINE'} ? 'badge-ok' : (${p.statut.name() == 'PLANIFIE'} ? 'badge-neutral' : 'badge-danger'))"
+                              th:text="${p.statut.label}"></span>
+                    </td>
+                    <td class="v3-num">
+                        <a th:href="@{/projets/{id}(id=${p.id})}" class="btn-v3-secondary btn-v3-sm">Ouvrir</a>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Microsoft-style Create Project Modal (Airy ENAGEO v3) -->
+    <div class="modal fade" id="createProjetModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px; overflow:hidden;">
+                <form th:action="@{/projets}" method="post">
+                    <div class="modal-header border-0 text-white px-4 py-3" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6 fw-semibold">Nouveau Projet de Forage</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4">
+                                <label class="v3-label">Nom du Projet *</label>
+                                <input type="text" name="nom" class="v3-input" placeholder="ex: Projet Forage HMD-208" required/>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="v3-label">Puits *</label>
+                                <select name="puitsId" class="v3-input" required>
+                                    <option th:each="w : ${puitsList}" th:value="${w.id}"
+                                            th:text="${w.nom + ' (' + w.bassin + ' — ' + w.profondeurCible + ' m)'}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="v3-label">Contrat (ACL Externe) *</label>
+                                <select id="modalContratSelect" name="externalContratId" class="v3-input" required>
+                                    <option value="">-- Choisir un contrat --</option>
+                                    <option th:each="c : ${contrats}" th:value="${c.id()}"
+                                            th:text="${c.reference() + ' — ' + c.clientNom() + ' (' + c.modeFacturation().label + ')'}"></option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="v3-label">Programme (Services associés) *</label>
+                                <select id="modalProgrammeSelect" name="externalProgrammeId" class="v3-input" required disabled>
+                                    <option value="">-- Sélectionnez d'abord un contrat --</option>
+                                </select>
+                                <small id="programmeServicesCount" class="text-muted d-block mt-1"></small>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="v3-label">Début Prévu</label>
+                                <input type="date" name="dateDebutPrevue" class="v3-input" th:value="${today}"/>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="v3-label">Fin Prévue</label>
+                                <input type="date" name="dateFinPrevue" class="v3-input" th:value="${today.plusDays(45)}"/>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="v3-label">ODS Début *</label>
+                                <input type="date" name="odsDebut" class="v3-input" th:value="${today}" required/>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="v3-label">ODS Fin *</label>
+                                <input type="date" name="odsFin" class="v3-input" th:value="${today.plusDays(40)}" required/>
+                            </div>
+                        </div>
+
+                        <div class="border-top pt-4" style="border-color:#f1f5f9 !important;">
+                            <div class="v3-page-kicker mb-3">Choisir un Modèle de Phases (Aperçu en direct)</div>
+                            <input type="hidden" name="templateId" id="selectedTemplateId" th:value="${!templates.isEmpty() ? templates[0].id : ''}"/>
+                            <div class="row g-4">
+                                <div class="col-md-6 d-flex flex-column gap-2">
+                                    <div th:each="t, iter : ${templates}" class="p-3 template-card"
+                                         th:classappend="${iter.first} ? 'selected'"
+                                         th:data-template-id="${t.id}"
+                                         onclick="selectTemplateCard(this)">
+                                        <div class="d-flex align-items-center justify-content-between">
+                                            <strong th:text="${t.nom}"></strong>
+                                            <span class="badge-soft badge-info" th:text="${#lists.size(t.items) + ' phases'}"></span>
+                                        </div>
+                                        <small class="text-muted d-block mt-1" th:text="${t.description}"></small>
+                                    </div>
+                                    <div class="p-3 template-card" data-template-id="" onclick="selectTemplateCard(this)">
+                                        <div class="d-flex align-items-center justify-content-between">
+                                            <strong>Projet Vierge</strong>
+                                            <span class="badge-soft badge-neutral">0 phase</span>
+                                        </div>
+                                        <small class="text-muted d-block mt-1">Créer sans phases prédéfinies et planifier manuellement.</small>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="p-4 rounded h-100" style="background:#f8fafc; border:1px solid #e2e8f0;">
+                                        <div class="v3-page-kicker mb-3" style="color:#1d4ed8;">Aperçu des Phases</div>
+                                        <div id="templatePreviewBody" class="small text-muted">
+                                            Sélectionnez un modèle à gauche…
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3" style="background:#f8fafc; border-color:#e2e8f0 !important;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Annuler</button>
+                        <button type="submit" class="btn-v3-primary">Créer le Projet</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<th:block id="page-scripts">
+    <script>
+        const contratSel = document.getElementById('modalContratSelect');
+        const progSel = document.getElementById('modalProgrammeSelect');
+        const progCount = document.getElementById('programmeServicesCount');
+
+        if (contratSel) {
+            contratSel.addEventListener('change', async () => {
+                const cid = contratSel.value;
+                progSel.innerHTML = '<option value="">Chargement...</option>';
+                progSel.disabled = true;
+                progCount.textContent = '';
+                if (!cid) {
+                    progSel.innerHTML = '<option value="">-- Sélectionnez d\'abord un contrat --</option>';
+                    return;
+                }
+                const res = await fetch(`${window.SGPF_CTX}/api/v1/contrats/${cid}/programmes`);
+                const progs = await res.json();
+                progSel.innerHTML = '<option value="">-- Choisir un programme --</option>';
+                progs.forEach(p => {
+                    const opt = document.createElement('option');
+                    opt.value = p.id;
+                    opt.textContent = `${p.code} — ${p.libelle}`;
+                    progSel.appendChild(opt);
+                });
+                progSel.disabled = false;
+                if (progs.length === 1) {
+                    progSel.value = progs[0].id;
+                    progSel.dispatchEvent(new Event('change'));
+                }
+            });
+        }
+
+        if (progSel) {
+            progSel.addEventListener('change', async () => {
+                const pid = progSel.value;
+                progCount.textContent = '';
+                if (!pid) return;
+                const res = await fetch(`${window.SGPF_CTX}/api/v1/programmes/${pid}/services`);
+                const srvs = await res.json();
+                progCount.textContent = `${srvs.length} service(s) importé(s) : ` + srvs.map(s => s.code).join(', ');
+            });
+        }
+
+        async function loadTemplatePreview(tid) {
+            const preview = document.getElementById('templatePreviewBody');
+            if (!tid) {
+                preview.innerHTML = '<div class="text-muted">Aucune phase prédéfinie. Vous pourrez ajouter vos phases après la création.</div>';
+                return;
+            }
+            const res = await fetch(`${window.SGPF_CTX}/api/v1/templates/${tid}`);
+            const tpl = await res.json();
+            let html = `<div class="mb-3 fw-semibold text-dark">${tpl.nom}</div><div class="d-flex flex-column gap-2">`;
+            tpl.items.forEach(it => {
+                html += `<div class="bg-white border rounded p-3 d-flex justify-content-between align-items-center" style="border-color:#e2e8f0 !important;">
+                            <div class="fw-semibold text-dark">${it.ordre}. ${it.phaseLibelle}</div>
+                            <span class="badge-soft badge-info">${it.dureeJours} j</span>
+                         </div>`;
+            });
+            html += '</div>';
+            preview.innerHTML = html;
+        }
+
+        function selectTemplateCard(el) {
+            document.querySelectorAll('.template-card').forEach(c => c.classList.remove('selected'));
+            el.classList.add('selected');
+            const tid = el.getAttribute('data-template-id');
+            document.getElementById('selectedTemplateId').value = tid;
+            loadTemplatePreview(tid);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const initialId = document.getElementById('selectedTemplateId')?.value;
+            if (initialId) loadTemplatePreview(initialId);
+        });
+    </script>
+</th:block>
+</body>
+</html>

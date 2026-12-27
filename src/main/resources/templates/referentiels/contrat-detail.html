@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Programmes du Contrat', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">
+                <a th:href="@{/referentiels/contrats}" class="v3-link">Contrats</a>
+                <span class="mx-1">/</span>
+                <span th:text="${contrat.reference()}">Contrat</span>
+            </div>
+            <div class="d-flex align-items-center gap-2 mt-1">
+                <h1 class="v3-page-title" th:text="${contrat.reference()}">CTR</h1>
+                <span class="badge-soft badge-info" th:text="${contrat.modeFacturation().label}"></span>
+                <span class="badge-soft badge-ok" th:text="${contrat.statut()}"></span>
+            </div>
+            <div class="v3-page-subtitle">
+                Client : <strong th:text="${contrat.clientNom()}"></strong> · Ajoutez les programmes depuis Facturation, leurs services sont chargés automatiquement
+            </div>
+        </div>
+        <a th:href="@{/referentiels/contrats}" class="btn-v3-secondary">← Retour Contrats</a>
+    </div>
+
+    <div class="v3-surface p-4 v3-section-gap" th:if="${isSuperIntendant}">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <div class="fw-semibold" style="font-size:14px;">Ajouter des Programmes depuis Facturation</div>
+                <small class="text-muted">Un contrat importé démarre sans programme ; sélectionnez les codes à activer dans SGPF.</small>
+            </div>
+            <span class="badge-soft badge-info" th:text="${#lists.size(unimportedProgrammes) + ' code(s) non ajouté(s)'}"></span>
+        </div>
+
+        <form th:if="${!#lists.isEmpty(unimportedProgrammes)}" th:action="@{/referentiels/programmes/import}" method="post">
+            <input type="hidden" name="contratId" th:value="${contrat.id()}"/>
+            <div class="border rounded mb-3" style="border-color:#e2e8f0 !important; overflow:hidden;">
+                <table class="v3-table v3-table-compact">
+                    <thead>
+                    <tr>
+                        <th style="width:44px;"></th>
+                        <th>Code Programme</th>
+                        <th>Libellé</th>
+                        <th>Description</th>
+                        <th class="v3-num">Services inclus (Facturation)</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="up : ${unimportedProgrammes}">
+                        <td class="text-center">
+                            <input type="checkbox" name="programmeIds" th:value="${up.id()}" class="form-check-input"/>
+                        </td>
+                        <td><code th:text="${up.code()}"></code></td>
+                        <td class="fw-semibold" th:text="${up.libelle()}"></td>
+                        <td class="small text-muted" th:text="${up.description()}"></td>
+                        <td class="v3-num">
+                            <span class="badge-soft badge-neutral" th:text="${serviceCountByProgramme[up.id()] + ' service(s)'}"></span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-end">
+                <button class="btn-v3-primary">Ajouter les programmes sélectionnés</button>
+            </div>
+        </form>
+
+        <div th:if="${#lists.isEmpty(unimportedProgrammes)}" class="small text-muted">
+            Tous les programmes Facturation rattachés à ce contrat ont déjà été ajoutés.
+        </div>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color:#f1f5f9 !important;">
+            <span class="fw-semibold" style="font-size:14px;">Programmes actifs dans SGPF</span>
+            <span class="badge-soft badge-neutral" th:text="${#lists.size(programmes) + ' programme(s)'}"></span>
+        </div>
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Libellé</th>
+                    <th>Description</th>
+                    <th class="v3-num">Services chargés</th>
+                    <th class="v3-num">Action</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="p : ${programmes}">
+                    <td>
+                        <a th:href="@{/referentiels/programmes/{id}(id=${p.id()})}" class="v3-link">
+                            <code th:text="${p.code()}"></code>
+                        </a>
+                    </td>
+                    <td class="fw-semibold">
+                        <a th:href="@{/referentiels/programmes/{id}(id=${p.id()})}" class="text-decoration-none text-dark" th:text="${p.libelle()}"></a>
+                    </td>
+                    <td class="small text-muted" th:text="${p.description()}"></td>
+                    <td class="v3-num fw-semibold" th:text="${serviceCountByProgramme[p.id()]}">0</td>
+                    <td class="v3-num">
+                        <a th:href="@{/referentiels/programmes/{id}(id=${p.id()})}" class="btn-v3-secondary btn-v3-sm">
+                            Services →
+                        </a>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(programmes)}">
+                    <td colspan="5" class="text-muted">Aucun programme encore activé sur ce contrat. Utilisez la sélection ci-dessus pour importer depuis Facturation.</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

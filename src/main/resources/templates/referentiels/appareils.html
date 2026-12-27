@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Appareils de Forage', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">Référentiels</div>
+            <h1 class="v3-page-title">Appareils de Forage</h1>
+            <div class="v3-page-subtitle">Parc d'appareils disponibles pour l'affectation aux projets de forage</div>
+        </div>
+    </div>
+
+    <div class="v3-surface p-4 v3-section-gap" th:if="${isSuperIntendant}">
+        <div class="fw-semibold mb-3" style="font-size:14px;">Ajouter un Appareil de Forage</div>
+        <form th:action="@{/referentiels/appareils}" method="post" class="row g-3 align-items-end">
+            <div class="col-md-4"><label class="v3-label">Nom Appareil</label><input name="nom" class="v3-input" placeholder="ENA-RIG-12" required/></div>
+            <div class="col-md-5"><label class="v3-label">Type / Puissance</label><input name="typeAppareil" class="v3-input" placeholder="National 1625 DE (2000 HP)" required/></div>
+            <div class="col-md-3"><button class="btn-v3-primary">Ajouter Appareil</button></div>
+        </form>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead><tr><th>Nom</th><th>Type</th><th>Statut</th></tr></thead>
+                <tbody>
+                <tr th:each="a : ${appareils}">
+                    <td class="fw-semibold" th:text="${a.nom}"></td>
+                    <td th:text="${a.typeAppareil}"></td>
+                    <td><span class="badge-soft badge-info" th:text="${a.statut.label}"></span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Détail Projet', ~{::#page-content}, ~{::#page-scripts})}">
+<body>
+<div id="page-content">
+    <!-- Clean Breadcrumb & Header -->
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">
+                <a th:href="@{/projets}" class="v3-link">Projets</a>
+                <span class="mx-1">/</span>
+                <span th:text="${projet.puits.nom}">Puits</span>
+            </div>
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
+                <h1 class="v3-page-title" th:text="${projet.nom}">Projet</h1>
+                <span class="badge-soft"
+                      th:classappend="${projet.statut.name() == 'EN_COURS'} ? 'badge-info' : (${projet.statut.name() == 'TERMINE'} ? 'badge-ok' : (${projet.statut.name() == 'PLANIFIE'} ? 'badge-neutral' : 'badge-danger'))"
+                      th:text="${projet.statut.label}"></span>
+                <span class="badge-soft badge-neutral" th:text="${projet.modeFacturation.label}"></span>
+            </div>
+            <div class="v3-page-subtitle">
+                Puits <strong th:text="${projet.puits.nom}"></strong> (<span th:text="${projet.puits.profondeurCible + ' m'}"></span>) ·
+                Contrat <strong th:text="${projet.externalContratRef}"></strong> ·
+                Programme <strong th:text="${projet.externalProgrammeLibelle}"></strong> ·
+                Avancement <strong style="color:#166534;" th:text="${avancementPct + '%'}"></strong>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a th:if="${projet.statut.name() != 'TERMINE' && projet.statut.name() != 'ARRETE_ANNULE'}"
+               th:href="@{/projets/{id}/rjs/new(id=${projet.id})}" class="btn-v3-primary">
+                <i class="bi bi-plus-lg"></i>Nouveau RJ
+            </a>
+            <a th:href="@{/dashboard(projetId=${projet.id})}" class="btn-v3-secondary">KPI Projet</a>
+        </div>
+    </div>
+
+    <!-- Clean Underline Tabs -->
+    <ul class="nav v3-tabs" role="tablist">
+        <li class="nav-item"><button class="nav-link" th:classappend="${activeTab == 'planification'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-planif" type="button">Planification &amp; OSD</button></li>
+        <li class="nav-item"><button class="nav-link" th:classappend="${activeTab == 'rjs'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-rjs" type="button">Suivi — RJs (<span th:text="${#lists.size(rjs)}"></span>)</button></li>
+        <li class="nav-item"><button class="nav-link" th:classappend="${activeTab == 'fiches'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-fiches" type="button">Fiches Techniques &amp; Lithologie</button></li>
+        <li class="nav-item" th:if="${canSeePrices}"><button class="nav-link" th:classappend="${activeTab == 'devis'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-devis" type="button">Devis &amp; Avenants</button></li>
+        <li class="nav-item"><button class="nav-link" th:classappend="${activeTab == 'appareils'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-appareils" type="button">Appareils</button></li>
+        <li class="nav-item" th:if="${canSeePrices}"><button class="nav-link" th:classappend="${activeTab == 'attachements'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-att" type="button">Attachements (<span th:text="${#lists.size(attachements)}"></span>)</button></li>
+        <li class="nav-item"><button class="nav-link" th:classappend="${activeTab == 'audit'} ? 'active'" data-bs-toggle="tab" data-bs-target="#tab-audit" type="button">Audit</button></li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- TAB 1: Planification & OSD -->
+        <div class="tab-pane fade" th:classappend="${activeTab == 'planification'} ? 'show active'" id="tab-planif">
+            <div class="v3-surface p-4 v3-section-gap">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <span class="fw-semibold" style="font-size:14px;">Dates prévisionnelles vs Fenêtre officielle OSD</span>
+                    <span th:if="${frozen}" class="badge-soft badge-warn"><i class="bi bi-lock me-1"></i>HYP-13 : OSD figé après 1er RJ validé</span>
+                </div>
+                <form th:action="@{/projets/{id}/planification(id=${projet.id})}" method="post" class="row g-3 align-items-end">
+                    <div class="col-md-2">
+                        <label class="v3-label">Début Prévu</label>
+                        <input type="date" name="dateDebutPrevue" class="v3-input" th:value="${projet.dateDebutPrevue}" th:disabled="${!isSuperIntendant}"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="v3-label">Fin Prévue</label>
+                        <input type="date" name="dateFinPrevue" class="v3-input" th:value="${projet.dateFinPrevue}" th:disabled="${!isSuperIntendant}"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="v3-label">Référence OSD</label>
+                        <input type="text" name="odsReference" class="v3-input" th:value="${projet.ods != null ? projet.ods.reference : ''}" th:readonly="${frozen || !isSuperIntendant}"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="v3-label">ODS Début (RJ min)</label>
+                        <input type="date" name="odsDebut" class="v3-input" th:value="${projet.ods != null ? projet.ods.dateDebut : ''}" th:readonly="${frozen || !isSuperIntendant}"/>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="v3-label">ODS Fin (Eff. <span th:text="${effectiveOdsEnd}"></span>)</label>
+                        <input type="date" name="odsFin" class="v3-input" th:value="${projet.ods != null ? projet.ods.dateFin : ''}" th:readonly="${frozen || !isSuperIntendant}"/>
+                    </div>
+                    <div class="col-md-2" th:if="${isSuperIntendant}">
+                        <button class="btn-v3-primary w-100">Enregistrer</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="v3-surface overflow-hidden">
+                <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color:#f1f5f9 !important;">
+                    <span class="fw-semibold" style="font-size:14px;">Phases du projet &amp; services associés</span>
+                    <button th:if="${isSuperIntendant}" class="btn-v3-secondary btn-v3-sm" data-bs-toggle="modal" data-bs-target="#addPhaseModal">
+                        + Ajouter une Phase
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="v3-table">
+                        <thead>
+                        <tr>
+                            <th>#</th><th>Phase</th><th>Statut</th><th>Dates Prévues</th><th>Dates Réelles</th><th>Services associés (modifiables en continu)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="ph : ${projet.phases}">
+                            <td class="fw-semibold" th:text="${ph.ordre}"></td>
+                            <td>
+                                <span class="fw-semibold" th:text="${ph.typePhase.libelle}"></span>
+                                <span th:if="${ph.imprevue}" class="badge-soft badge-warn ms-1" th:title="${ph.motifAjout}">Imprévue</span>
+                            </td>
+                            <td>
+                                <span class="badge-soft"
+                                      th:classappend="${ph.statut.name() == 'TERMINEE'} ? 'badge-ok' : (${ph.statut.name() == 'DEMARREE'} ? 'badge-info' : (${ph.statut.name() == 'NON_POINTEE'} ? 'badge-warn' : 'badge-neutral'))"
+                                      th:text="${ph.statut.label}"></span>
+                            </td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <input type="date" class="v3-input phase-date-start" style="padding:4px 8px; font-size:12px;"
+                                           th:value="${ph.dateDebutPrevue}" th:data-phase-id="${ph.id}"
+                                           onchange="autoSavePhaseDates(this)"
+                                           th:readonly="${!isSuperIntendant || (frozen && (ph.statut.name() == 'DEMARREE' || ph.statut.name() == 'TERMINEE'))}"/>
+                                    <input type="date" class="v3-input phase-date-end" style="padding:4px 8px; font-size:12px;"
+                                           th:value="${ph.dateFinPrevue}" th:data-phase-id="${ph.id}"
+                                           onchange="autoSavePhaseDates(this)"
+                                           th:readonly="${!isSuperIntendant || (frozen && (ph.statut.name() == 'DEMARREE' || ph.statut.name() == 'TERMINEE'))}"/>
+                                    <span class="badge-soft badge-ok d-none phase-saved-pill" th:id="'saved-pill-' + ${ph.id}">Enregistré</span>
+                                </div>
+                            </td>
+                            <td class="small text-muted">
+                                <span th:if="${ph.dateDebutReelle != null}" th:text="${ph.dateDebutReelle + ' → ' + (ph.dateFinReelle != null ? ph.dateFinReelle : 'en cours')}"></span>
+                                <span th:unless="${ph.dateDebutReelle != null}">—</span>
+                            </td>
+                            <td>
+                                <button type="button"
+                                        class="btn-v3-secondary btn-v3-sm"
+                                        th:data-phase-id="${ph.id}"
+                                        th:data-phase-name="${ph.typePhase.libelle}"
+                                        th:data-selected-codes="${#strings.listJoin(ph.serviceCodes, ',')}"
+                                        onclick="openPhaseServicesModal(this)">
+                                    <i class="bi bi-list-check"></i>
+                                    <span th:text="${isSuperIntendant} ? 'Sélectionner (' + ${#lists.size(ph.serviceCodes)} + ')' : 'Voir (' + ${#lists.size(ph.serviceCodes)} + ')'"></span>
+                                </button>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: RJs -->
+        <div class="tab-pane fade" th:classappend="${activeTab == 'rjs'} ? 'show active'" id="tab-rjs">
+            <div class="v3-surface overflow-hidden">
+                <div class="px-4 py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-3" style="border-color:#f1f5f9 !important;">
+                    <div>
+                        <span class="fw-semibold" style="font-size:14px;">Rapports Journaliers (RJ)</span>
+                        <small class="text-muted ms-2" th:if="${projet.ods != null}"
+                               th:text="'Fenêtre ODS : ' + ${projet.ods.dateDebut} + ' → ' + ${effectiveOdsEnd}"></small>
+                    </div>
+                    <form th:action="@{/projets/{id}/rjs/new(id=${projet.id})}" method="get" class="d-flex gap-2 align-items-center"
+                          th:if="${projet.statut.name() != 'TERMINE' && projet.statut.name() != 'ARRETE_ANNULE'}">
+                        <input type="date" name="date" class="v3-input" style="width:auto; padding:5px 10px;"
+                               th:value="${effectiveOdsEnd}"
+                               th:min="${projet.ods != null ? projet.ods.dateDebut : ''}"
+                               th:max="${effectiveOdsEnd}"/>
+                        <button class="btn-v3-primary btn-v3-sm text-nowrap">+ Créer RJ à cette date</button>
+                    </form>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="v3-table">
+                        <thead>
+                        <tr>
+                            <th>Date</th><th>Jour</th><th>Phases / Opérations</th><th>Lithologie</th><th>NPT (Interne)</th><th>Imprévus</th><th>Statut</th><th class="v3-num">Actions</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="r : ${rjs}">
+                            <td class="fw-semibold" th:text="${r.dateRapport}"></td>
+                            <td th:text="'J' + ${r.numeroJour}"></td>
+                            <td class="small">
+                                <span th:each="rp : ${r.rjPhases}" class="badge-soft badge-neutral me-1" th:text="${rp.projetPhase.typePhase.code}"></span>
+                                <span class="text-muted" th:text="${#lists.size(r.operations) + ' op.'}"></span>
+                            </td>
+                            <td class="small text-muted" th:text="${#lists.size(r.lithologies) + ' étages'}"></td>
+                            <td class="small text-muted" th:text="${#lists.size(r.npts) + ' NPT'}"></td>
+                            <td class="small text-muted" th:text="${#lists.size(r.imprevus) + ' imprévu(s)'}"></td>
+                            <td>
+                                <span class="badge-soft"
+                                      th:classappend="${r.statut.name() == 'VALIDE'} ? 'badge-ok' : (${r.statut.name() == 'SOUMIS'} ? 'badge-info' : 'badge-neutral')"
+                                      th:text="${r.statut.label}"></span>
+                            </td>
+                            <td class="v3-num">
+                                <a th:href="@{/projets/{pid}/rjs/{rid}(pid=${projet.id}, rid=${r.id})}" class="btn-v3-secondary btn-v3-sm me-1">Ouvrir</a>
+                                <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projet.id}, rid=${r.id}, type='INTERNE')}" target="_blank" class="btn-v3-secondary btn-v3-sm me-1">Interne</a>
+                                <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projet.id}, rid=${r.id}, type='CLIENT')}" target="_blank" class="btn-v3-secondary btn-v3-sm">Client</a>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: Fiches Techniques & Visual Lithology Correlation -->
+        <div class="tab-pane fade" th:classappend="${activeTab == 'fiches'} ? 'show active'" id="tab-fiches">
+            <div class="row g-4 v3-section-gap">
+                <div class="col-md-6">
+                    <div class="v3-surface p-4 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-semibold" style="font-size:14px;">Fiche Technique Initiale (Prévisionnelle)</span>
+                            <span th:if="${ficheInitiale != null}" class="badge-soft badge-ok" th:text="${ficheInitiale.statut.label}"></span>
+                        </div>
+                        <p class="small text-muted mb-3">
+                            Calculée depuis les <strong>3 puits terminés géographiquement les plus proches</strong> (DEC-05).
+                            <span th:if="${ficheInitiale != null}" class="d-block mt-1">
+                                Durée de production moyenne : <strong class="text-dark" th:text="${ficheInitiale.dureeMoyennePrevueJours + ' jours'}"></strong>
+                            </span>
+                        </p>
+                        <div class="d-flex gap-2" th:if="${isSuperIntendant}">
+                            <form th:if="${ficheInitiale == null || ficheInitiale.statut.name() != 'VALIDEE'}"
+                                  th:action="@{/projets/{id}/fiches/initiale(id=${projet.id})}" method="post">
+                                <button class="btn-v3-primary btn-v3-sm">Générer / Actualiser</button>
+                            </form>
+                            <form th:if="${ficheInitiale != null && ficheInitiale.statut.name() == 'BROUILLON'}"
+                                  th:action="@{/projets/{id}/fiches/{fid}/valider(id=${projet.id}, fid=${ficheInitiale.id})}" method="post">
+                                <button class="btn-v3-secondary btn-v3-sm">Valider Fiche Initiale</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="v3-surface p-4 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-semibold" style="font-size:14px;">Fiche Technique Finale (MLSE-113)</span>
+                            <span th:if="${ficheFinale != null}" class="badge-soft badge-ok" th:text="${ficheFinale.statut.label}"></span>
+                        </div>
+                        <p class="small text-muted mb-3">Disponible une fois le puits clôturé (Terminé ou Arrêté/Annulé).</p>
+                        <div class="d-flex gap-2" th:if="${isSuperIntendant}">
+                            <form th:action="@{/projets/{id}/fiches/finale(id=${projet.id})}" method="post">
+                                <button class="btn-v3-secondary btn-v3-sm"
+                                        th:disabled="${projet.statut.name() != 'TERMINE' && projet.statut.name() != 'ARRETE_ANNULE'}">
+                                    Générer MLSE-113 Finale
+                                </button>
+                            </form>
+                            <form th:if="${ficheFinale != null && ficheFinale.statut.name() == 'BROUILLON'}"
+                                  th:action="@{/projets/{id}/fiches/{fid}/valider(id=${projet.id}, fid=${ficheFinale.id})}" method="post">
+                                <button class="btn-v3-primary btn-v3-sm">Valider MLSE-113</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="v3-surface p-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
+                    <div>
+                        <span class="fw-semibold d-block" style="font-size:14px;">Corrélation Lithologique (Puits Réel à gauche → Puits Proches par distance)</span>
+                        <small class="text-muted">Les arcs pointillés courbés relient les étages de même nature géologique ; les étages contigus de même nature sont fusionnés.</small>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-4">
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" id="toggleActualWell" checked onchange="reloadProjectLithology()"/>
+                            <label class="form-check-label small" for="toggleActualWell">Afficher puits réel à gauche</label>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="small text-muted text-nowrap" for="radiusInput">Rayon max :</label>
+                            <input type="number" id="radiusInput" min="1" max="500" step="1" value="50" class="v3-input" style="width:76px; padding:4px 8px;"
+                                   onchange="reloadProjectLithology()"/>
+                            <span class="small text-muted">km</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="small text-muted text-nowrap">Seuil arc :</label>
+                            <input type="range" id="thresholdSlider" min="50" max="500" step="50" value="250" class="form-range" style="width:110px;"
+                                   onchange="document.getElementById('thresholdVal').textContent=this.value + ' m'; reloadProjectLithology()"/>
+                            <span id="thresholdVal" class="badge-soft badge-neutral">250 m</span>
+                        </div>
+                    </div>
+                </div>
+                <div id="projectLithoSvgContainer" class="litho-svg-wrapper"></div>
+            </div>
+        </div>
+
+        <!-- TAB 4: Devis & Avenants -->
+        <div class="tab-pane fade" th:if="${canSeePrices}" th:classappend="${activeTab == 'devis'} ? 'show active'" id="tab-devis">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="fw-semibold" style="font-size:14px;">Versions du Devis (Catalogue Tarifaire)</span>
+                <button th:if="${isSuperIntendant}" class="btn-v3-primary btn-v3-sm" data-bs-toggle="modal" data-bs-target="#avenantModal">
+                    + Créer un Avenant (vN+1)
+                </button>
+            </div>
+            <div th:each="d : ${devisList}" class="v3-surface overflow-hidden v3-section-gap">
+                <div class="px-4 py-3 border-bottom d-flex align-items-center gap-2" style="border-color:#f1f5f9 !important;">
+                    <strong th:text="'Devis v' + ${d.version}"></strong>
+                    <span class="badge-soft" th:classappend="${d.statut.name() == 'ACTIF'} ? 'badge-ok' : 'badge-neutral'" th:text="${d.statut.label}"></span>
+                    <small class="text-muted ms-2" th:text="'Effet : ' + ${d.dateEffet} + ' — ' + ${d.motifAvenant}"></small>
+                </div>
+                <table class="v3-table v3-table-compact">
+                    <thead><tr><th>Code</th><th>Désignation</th><th>Unité</th><th class="v3-num">PU (DA)</th><th>Type</th></tr></thead>
+                    <tbody>
+                    <tr th:each="s : ${d.services}">
+                        <td><code th:text="${s.code}"></code></td>
+                        <td th:text="${s.designation}"></td>
+                        <td th:text="${s.unite}"></td>
+                        <td class="v3-num fw-semibold" th:text="${#numbers.formatDecimal(s.prixUnitaire, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                        <td>
+                            <span th:if="${s.forfait}" class="badge-soft badge-info" th:text="${s.forfaitMode != null ? s.forfaitMode.label : 'FT'}"></span>
+                            <span th:unless="${s.forfait}" class="text-muted small">Unitaire</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 5: Appareils -->
+        <div class="tab-pane fade" th:classappend="${activeTab == 'appareils'} ? 'show active'" id="tab-appareils">
+            <div class="v3-surface p-4 v3-section-gap" th:if="${isSuperIntendant}">
+                <span class="fw-semibold d-block mb-1" style="font-size:14px;">Affecter un Appareil de Forage</span>
+                <p class="small text-muted mb-3">Un même appareil peut être affecté en parallèle sur plusieurs projets (alerte informative affichée).</p>
+                <form th:action="@{/projets/{id}/appareils(id=${projet.id})}" method="post" class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="v3-label">Appareil</label>
+                        <select name="appareilId" class="v3-input" required>
+                            <option th:each="a : ${allAppareils}" th:value="${a.id}" th:text="${a.nom + ' (' + a.typeAppareil + ')'}"></option>
+                        </select>
+                    </div>
+                    <div class="col-md-2"><label class="v3-label">Début</label><input type="date" name="dateDebut" class="v3-input" required/></div>
+                    <div class="col-md-2"><label class="v3-label">Fin</label><input type="date" name="dateFin" class="v3-input" required/></div>
+                    <div class="col-md-3"><label class="v3-label">Commentaire</label><input type="text" name="commentaire" class="v3-input" placeholder="Motif ou relève..."/></div>
+                    <div class="col-md-2"><button class="btn-v3-primary w-100">Affecter</button></div>
+                </form>
+            </div>
+            <div class="v3-surface overflow-hidden">
+                <table class="v3-table">
+                    <thead><tr><th>Appareil</th><th>Type</th><th>Période</th><th>Affectation parallèle</th><th>Commentaire</th></tr></thead>
+                    <tbody>
+                    <tr th:each="aff : ${affectations}">
+                        <td class="fw-semibold" th:text="${aff.appareil.nom}"></td>
+                        <td class="text-muted" th:text="${aff.appareil.typeAppareil}"></td>
+                        <td class="small" th:text="${aff.dateDebut + ' → ' + aff.dateFin}"></td>
+                        <td>
+                            <span th:if="${!#lists.isEmpty(concurrencyWarnings[aff.id])}" class="badge-soft badge-warn">
+                                Aussi sur : <span th:text="${#strings.listJoin(concurrencyWarnings[aff.id], ', ')}"></span>
+                            </span>
+                            <span th:if="${#lists.isEmpty(concurrencyWarnings[aff.id])}" class="badge-soft badge-ok">Exclusif</span>
+                        </td>
+                        <td class="small text-muted" th:text="${aff.commentaire}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 6: Attachements -->
+        <div class="tab-pane fade" th:if="${canSeePrices}" th:classappend="${activeTab == 'attachements'} ? 'show active'" id="tab-att">
+            <div class="v3-surface overflow-hidden">
+                <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center" style="border-color:#f1f5f9 !important;">
+                    <span class="fw-semibold" style="font-size:14px;">Attachements du Projet</span>
+                    <a th:href="@{/attachements}" class="btn-v3-primary btn-v3-sm">Ouvrir module Facturation</a>
+                </div>
+                <table class="v3-table">
+                    <thead><tr><th>Type</th><th>Période</th><th>Rev</th><th>Statut</th><th class="v3-num">Total (DA)</th><th class="v3-num">Action</th></tr></thead>
+                    <tbody>
+                    <tr th:each="a : ${attachements}">
+                        <td th:text="${a.type.label}"></td>
+                        <td class="small" th:text="${a.periodeDebut + ' → ' + a.periodeFin}"></td>
+                        <td th:text="'v' + ${a.revision}"></td>
+                        <td>
+                            <span class="badge-soft badge-info" th:text="${a.statut.label}"></span>
+                            <span th:if="${a.aRecalculer}" class="badge-soft badge-warn ms-1">À recalculer</span>
+                        </td>
+                        <td class="v3-num fw-semibold" th:text="${#numbers.formatDecimal(a.montantTotal, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                        <td class="v3-num"><a th:href="@{/attachements/{id}(id=${a.id})}" class="btn-v3-secondary btn-v3-sm">Détail</a></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- TAB 7: Audit -->
+        <div class="tab-pane fade" th:classappend="${activeTab == 'audit'} ? 'show active'" id="tab-audit">
+            <div class="v3-surface overflow-hidden">
+                <div class="px-4 py-3 border-bottom" style="border-color:#f1f5f9 !important;">
+                    <span class="fw-semibold" style="font-size:14px;">Journal d'Audit du Projet</span>
+                </div>
+                <table class="v3-table v3-table-compact">
+                    <thead><tr><th>Date</th><th>Utilisateur</th><th>Rôle</th><th>Action</th><th>Objet</th><th>Motif</th></tr></thead>
+                    <tbody>
+                    <tr th:each="au : ${audits}">
+                        <td class="small text-muted" th:text="${#temporals.format(au.dateAction, 'dd/MM/yyyy HH:mm')}"></td>
+                        <td th:text="${au.utilisateur}"></td>
+                        <td><span class="badge-soft badge-neutral" th:text="${au.role.label}"></span></td>
+                        <td><code th:text="${au.action}"></code></td>
+                        <td class="small" th:text="${au.entiteType + ' #' + au.entiteId}"></td>
+                        <td class="small text-muted" th:text="${au.motif}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase Services Selection Modal (Scalable to 100+ services) -->
+    <div class="modal fade" id="phaseServicesModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px; overflow:hidden;">
+                <form id="phaseServicesForm" method="post">
+                    <div class="modal-header border-0 text-white px-4 py-3" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Services associés — <span id="phaseModalTitle">Phase</span></h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="row g-3 align-items-center mb-3">
+                            <div class="col-md-5">
+                                <input type="text" id="srvSearchInput" class="v3-input" placeholder="Rechercher par code ou libellé..." oninput="filterServiceModalRows()"/>
+                            </div>
+                            <div class="col-md-3">
+                                <select id="srvCategoryFilter" class="v3-input" onchange="filterServiceModalRows()">
+                                    <option value="">Toutes catégories</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4 d-flex justify-content-end align-items-center gap-2">
+                                <button th:if="${isSuperIntendant}" type="button" class="btn-v3-secondary btn-v3-sm" onclick="toggleVisibleServices(true)">Tout cocher</button>
+                                <button th:if="${isSuperIntendant}" type="button" class="btn-v3-secondary btn-v3-sm" onclick="toggleVisibleServices(false)">Tout décocher</button>
+                                <span class="badge-soft badge-info" id="srvSelectedCount">0 sélectionné(s)</span>
+                            </div>
+                        </div>
+
+                        <div class="border rounded" style="max-height:420px; overflow-y:auto; border-color:#e2e8f0 !important;">
+                            <table class="v3-table v3-table-compact">
+                                <thead style="position:sticky; top:0; z-index:2; background:#fcfcfd;">
+                                <tr>
+                                    <th style="width:44px;"></th>
+                                    <th style="width:120px;">Code</th>
+                                    <th>Libellé / Désignation</th>
+                                    <th>Catégorie</th>
+                                    <th>Unité</th>
+                                    <th th:if="${canSeePrices}" class="v3-num">PU (DA)</th>
+                                </tr>
+                                </thead>
+                                <tbody id="phaseServicesTbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Fermer</button>
+                        <button th:if="${isSuperIntendant}" type="submit" class="btn-v3-primary">Enregistrer la sélection</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Add Phase Modal -->
+    <div class="modal fade" id="addPhaseModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px;">
+                <form th:action="@{/projets/{id}/phases(id=${projet.id})}" method="post">
+                    <div class="modal-header border-0 text-white" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Ajouter une Phase</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4 row g-3">
+                        <div class="col-12">
+                            <label class="v3-label">Type de Phase</label>
+                            <select name="typePhaseId" class="v3-input" required>
+                                <option th:each="tp : ${allTypePhases}" th:value="${tp.id}" th:text="${tp.libelle}"></option>
+                            </select>
+                        </div>
+                        <div class="col-6"><label class="v3-label">Début Prévu</label><input type="date" name="dateDebutPrevue" class="v3-input" required/></div>
+                        <div class="col-6"><label class="v3-label">Fin Prévue</label><input type="date" name="dateFinPrevue" class="v3-input" required/></div>
+                        <div class="col-12" th:if="${frozen}">
+                            <label class="v3-label text-danger">Motif d'ajout (Phase imprévue — HYP-13) *</label>
+                            <input type="text" name="motifAjout" class="v3-input" placeholder="ex: Sidetrack suite coincement" required/>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Annuler</button>
+                        <button class="btn-v3-primary">Ajouter</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Avenant Modal -->
+    <div class="modal fade" id="avenantModal" tabindex="-1" th:if="${activeDevis != null && canSeePrices}">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px;">
+                <form th:action="@{/projets/{id}/avenants(id=${projet.id})}" method="post">
+                    <div class="modal-header border-0 text-white" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Créer un Avenant au Devis (Non Rétroactif)</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4"><label class="v3-label">Date d'effet *</label><input type="date" name="dateEffet" class="v3-input" required/></div>
+                            <div class="col-md-8"><label class="v3-label">Motif de l'avenant *</label><input type="text" name="motif" class="v3-input" placeholder="Révision tarifaire contractuelle" required/></div>
+                        </div>
+                        <table class="v3-table v3-table-compact border">
+                            <thead><tr><th>Code</th><th>Désignation</th><th class="v3-num">PU Actuel</th><th>Nouveau PU (DA)</th></tr></thead>
+                            <tbody>
+                            <tr th:each="s : ${activeDevis.services}">
+                                <td><code th:text="${s.code}"></code></td>
+                                <td class="small" th:text="${s.designation}"></td>
+                                <td class="v3-num" th:text="${s.prixUnitaire}"></td>
+                                <td><input type="number" step="0.01" th:name="'price_' + ${s.code}" class="v3-input" th:value="${s.prixUnitaire}"/></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="modal-footer border-top" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Annuler</button>
+                        <button class="btn-v3-primary">Approuver &amp; Activer</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<th:block id="page-scripts">
+    <script th:src="@{/js/lithology-viewer.js}"></script>
+    <script th:inline="javascript">
+        const projetId = /*[[${projet.id}]]*/ 1;
+        const ACTIVE_DEVIS_SERVICES = JSON.parse(/*[[${activeDevisServicesJson}]]*/ '[]');
+        const CAN_SEE_PRICES = /*[[${canSeePrices}]]*/ false;
+        const IS_SUPER_INTENDANT = /*[[${isSuperIntendant}]]*/ false;
+
+        async function autoSavePhaseDates(inputEl) {
+            const phaseId = inputEl.getAttribute('data-phase-id');
+            const row = inputEl.closest('tr');
+            const startVal = row.querySelector('.phase-date-start')?.value || null;
+            const endVal = row.querySelector('.phase-date-end')?.value || null;
+            const res = await fetch(`${window.SGPF_CTX}/api/v1/projets/${projetId}/phases/${phaseId}/dates`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({dateDebutPrevue: startVal, dateFinPrevue: endVal})
+            });
+            if (res.ok) {
+                const pill = document.getElementById('saved-pill-' + phaseId);
+                if (pill) {
+                    pill.classList.remove('d-none');
+                    setTimeout(() => pill.classList.add('d-none'), 1600);
+                }
+            }
+        }
+
+        function openPhaseServicesModal(btn) {
+            const phaseId = btn.getAttribute('data-phase-id');
+            const phaseName = btn.getAttribute('data-phase-name');
+            const rawCodes = btn.getAttribute('data-selected-codes') || '';
+            const selectedSet = new Set(rawCodes.split(',').map(s => s.trim()).filter(Boolean));
+
+            document.getElementById('phaseModalTitle').textContent = phaseName;
+            document.getElementById('phaseServicesForm').action = `${window.SGPF_CTX}/projets/${projetId}/phases/${phaseId}/services`;
+            document.getElementById('srvSearchInput').value = '';
+
+            // Populate category dropdown
+            const catSel = document.getElementById('srvCategoryFilter');
+            const cats = Array.from(new Set(ACTIVE_DEVIS_SERVICES.map(s => s.categorie || 'Général'))).sort();
+            catSel.innerHTML = '<option value="">Toutes catégories</option>' +
+                cats.map(c => `<option value="${c}">${c}</option>`).join('');
+
+            const tbody = document.getElementById('phaseServicesTbody');
+            tbody.innerHTML = ACTIVE_DEVIS_SERVICES.map(s => {
+                const checked = selectedSet.has(s.code) ? 'checked' : '';
+                const disabledAttr = IS_SUPER_INTENDANT ? '' : 'disabled';
+                const rowClick = IS_SUPER_INTENDANT ? 'onclick="toggleSrvRowClick(event, this)" style="cursor:pointer;"' : '';
+                const priceCell = CAN_SEE_PRICES
+                    ? `<td class="v3-num fw-semibold">${s.prixUnitaire != null ? Number(s.prixUnitaire).toLocaleString('fr-FR', {minimumFractionDigits: 2}) : '—'}</td>`
+                    : '';
+                return `<tr class="srv-modal-row" data-code="${s.code.toLowerCase()}" data-label="${s.designation.toLowerCase()}" data-cat="${s.categorie || 'Général'}"
+                            ${rowClick}>
+                    <td class="text-center">
+                        <input class="form-check-input srv-modal-chk" type="checkbox" name="serviceCodes" value="${s.code}" ${checked} ${disabledAttr} onchange="updateSelectedSrvCount()"/>
+                    </td>
+                    <td><code>${s.code}</code></td>
+                    <td class="fw-semibold">${s.designation}</td>
+                    <td class="text-muted small">${s.categorie || 'Général'}</td>
+                    <td class="small">${s.unite}</td>
+                    ${priceCell}
+                </tr>`;
+            }).join('');
+
+            updateSelectedSrvCount();
+            new bootstrap.Modal(document.getElementById('phaseServicesModal')).show();
+        }
+
+        function toggleSrvRowClick(ev, tr) {
+            if (ev.target.tagName === 'INPUT') return;
+            const chk = tr.querySelector('.srv-modal-chk');
+            chk.checked = !chk.checked;
+            updateSelectedSrvCount();
+        }
+
+        function filterServiceModalRows() {
+            const q = (document.getElementById('srvSearchInput').value || '').trim().toLowerCase();
+            const cat = document.getElementById('srvCategoryFilter').value;
+            document.querySelectorAll('.srv-modal-row').forEach(tr => {
+                const matchText = !q || tr.getAttribute('data-code').includes(q) || tr.getAttribute('data-label').includes(q);
+                const matchCat = !cat || tr.getAttribute('data-cat') === cat;
+                tr.style.display = (matchText && matchCat) ? '' : 'none';
+            });
+        }
+
+        function toggleVisibleServices(state) {
+            document.querySelectorAll('.srv-modal-row').forEach(tr => {
+                if (tr.style.display !== 'none') {
+                    tr.querySelector('.srv-modal-chk').checked = state;
+                }
+            });
+            updateSelectedSrvCount();
+        }
+
+        function updateSelectedSrvCount() {
+            const n = document.querySelectorAll('.srv-modal-chk:checked').length;
+            document.getElementById('srvSelectedCount').textContent = `${n} sélectionné(s)`;
+        }
+
+        async function reloadProjectLithology() {
+            const inc = document.getElementById('toggleActualWell')?.checked ?? true;
+            const thr = document.getElementById('thresholdSlider')?.value ?? 250;
+            const rad = document.getElementById('radiusInput')?.value ?? 50;
+            const res = await fetch(`${window.SGPF_CTX}/api/v1/projets/${projetId}/lithologie-comparaison?includeActual=${inc}&threshold=${thr}&maxRadiusKm=${rad}`);
+            const data = await res.json();
+            SgpfLithoViewer.render('projectLithoSvgContainer', data);
+        }
+        document.addEventListener('DOMContentLoaded', reloadProjectLithology);
+        document.querySelectorAll('button[data-bs-toggle="tab"]').forEach(btn => {
+            btn.addEventListener('shown.bs.tab', (e) => {
+                if (e.target.getAttribute('data-bs-target') === '#tab-fiches') {
+                    reloadProjectLithology();
+                }
+            });
+        });
+    </script>
+</th:block>
+</body>
+</html>

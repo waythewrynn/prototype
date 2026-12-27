@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Détail Attachement', ~{::#page-content}, ~{fragments/layout :: emptyScripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">
+                <a th:href="@{/attachements}" class="v3-link">Attachements</a>
+                <span class="mx-1">/</span>
+                <span th:text="${attachement.projet.nom}">Projet</span>
+            </div>
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
+                <h1 class="v3-page-title" th:text="'Attachement ' + ${attachement.type.label} + ' (v' + ${attachement.revision} + ')'"></h1>
+                <span class="badge-soft"
+                      th:classappend="${attachement.statut.name() == 'EMIS'} ? 'badge-ok' : (${attachement.statut.name() == 'REVU'} ? 'badge-info' : (${attachement.statut.name() == 'ANNULE'} ? 'badge-danger' : 'badge-neutral'))"
+                      th:text="${attachement.statut.label}"></span>
+                <span th:if="${attachement.aRecalculer}" class="badge-soft badge-warn">À recalculer (HYP-02)</span>
+            </div>
+            <div class="v3-page-subtitle">
+                Période <strong th:text="${attachement.periodeDebut + ' → ' + attachement.periodeFin}"></strong> ·
+                Contrat <strong th:text="${attachement.projet.externalContratRef}"></strong> ·
+                Client <strong th:text="${attachement.projet.externalClientNom}"></strong>
+            </div>
+            <div th:if="${attachement.motifAnnulation != null}" class="small mt-1" style="color:#991b1b;">
+                Motif d'annulation : <strong th:text="${attachement.motifAnnulation}"></strong>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2 no-print" th:if="${isChefGroupe}">
+            <form th:if="${attachement.statut.name() == 'BROUILLON' || attachement.statut.name() == 'REVU'}"
+                  th:action="@{/attachements/{id}/recalculate(id=${attachement.id})}" method="post" class="m-0">
+                <button class="btn-v3-secondary btn-v3-sm">Recalculer</button>
+            </form>
+            <form th:if="${attachement.statut.name() == 'BROUILLON'}"
+                  th:action="@{/attachements/{id}/review(id=${attachement.id})}" method="post" class="m-0">
+                <button class="btn-v3-primary btn-v3-sm" th:disabled="${!#lists.isEmpty(completenessWarnings)}">Marquer Revu</button>
+            </form>
+            <form th:if="${attachement.statut.name() == 'REVU'}"
+                  th:action="@{/attachements/{id}/emit(id=${attachement.id})}" method="post" class="m-0">
+                <button class="btn-v3-primary btn-v3-sm" th:disabled="${!#lists.isEmpty(completenessWarnings)}">Valider &amp; Émettre</button>
+            </form>
+            <button th:if="${attachement.statut.name() == 'EMIS'}" type="button"
+                    class="btn-v3-danger btn-v3-sm" data-bs-toggle="modal" data-bs-target="#cancelAttModal">
+                Annuler (HYP-01)
+            </button>
+            <button class="btn-v3-secondary btn-v3-sm" onclick="window.print()"><i class="bi bi-printer"></i>Imprimer</button>
+        </div>
+    </div>
+
+    <div th:if="${!#lists.isEmpty(completenessWarnings)}" class="v3-alert v3-alert-warn">
+        <div>
+            <strong>Points de contrôle avant passage en Revu / Émis (HYP-06 / HYP-02) :</strong>
+            <ul class="mb-0 mt-1 ps-3">
+                <li th:each="w : ${completenessWarnings}" th:text="${w}"></li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="v3-surface overflow-hidden">
+        <div class="px-4 py-3 border-bottom" style="border-color:#f1f5f9 !important;">
+            <span class="fw-semibold" style="font-size:14px;">Lignes Facturables Regroupées (Blocs Tarifaires Figés)</span>
+        </div>
+        <div class="table-responsive">
+            <table class="v3-table">
+                <thead>
+                <tr>
+                    <th>Code</th><th>Désignation</th><th>Unité</th><th>Du</th><th>Au</th>
+                    <th class="v3-num">Quantité</th><th class="v3-num">PU (DA)</th><th class="v3-num">Montant (DA)</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="l : ${attachement.lignes}">
+                    <td>
+                        <code th:text="${l.codeService}"></code>
+                        <span th:if="${l.forfait}" class="badge-soft badge-info ms-1">FT</span>
+                    </td>
+                    <td th:text="${l.designation}"></td>
+                    <td th:text="${l.unite}"></td>
+                    <td class="small text-muted" th:text="${l.dateDebut}"></td>
+                    <td class="small text-muted" th:text="${l.dateFin}"></td>
+                    <td class="v3-num" th:text="${#numbers.formatDecimal(l.quantite, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                    <td class="v3-num" th:text="${#numbers.formatDecimal(l.prixUnitaire, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                    <td class="v3-num fw-semibold" th:text="${#numbers.formatDecimal(l.montant, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                </tr>
+                </tbody>
+                <tfoot>
+                <tr style="background:#f8fafc;">
+                    <td colspan="7" class="text-end fw-semibold py-3 px-4">TOTAL ATTACHEMENT (DA)</td>
+                    <td class="v3-num fw-bold py-3 px-4" style="color:#1d4ed8; font-size:16px;"
+                        th:text="${#numbers.formatDecimal(attachement.montantTotal, 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Cancel Emitted Attachement Modal -->
+    <div class="modal fade" id="cancelAttModal" tabindex="-1" th:if="${attachement.statut.name() == 'EMIS' && isChefGroupe}">
+        <div class="modal-dialog">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px;">
+                <form th:action="@{/attachements/{id}/cancel(id=${attachement.id})}" method="post">
+                    <div class="modal-header border-0 text-white" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Annuler l'Attachement Émis</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <p class="small text-muted">L'annulation conserve cette révision dans l'historique et permet de déverrouiller/corriger un RJ de la période avant d'émettre un attachement révisé.</p>
+                        <label class="v3-label">Motif obligatoire *</label>
+                        <textarea name="motif" class="v3-input" rows="3" required></textarea>
+                    </div>
+                    <div class="modal-footer border-top" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Fermer</button>
+                        <button class="btn-v3-danger">Confirmer l'Annulation</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

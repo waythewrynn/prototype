@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Rapport Journalier (RJ)', ~{::#page-content}, ~{::#page-scripts})}">
+<body>
+<div id="page-content" style="max-width: 980px;">
+    <!-- Header -->
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">
+                <a th:href="@{/projets/{id}(id=${projet.id}, tab='rjs')}" class="v3-link" th:text="${projet.nom}">Projet</a>
+                <span class="mx-1">/</span>
+                <span>Rapport Journalier</span>
+            </div>
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
+                <h1 class="v3-page-title" th:text="'RJ — ' + ${projet.puits.nom}">RJ</h1>
+                <span th:if="${rj != null}" class="badge-soft"
+                      th:classappend="${rj.statut.name() == 'VALIDE'} ? 'badge-ok' : (${rj.statut.name() == 'SOUMIS'} ? 'badge-info' : 'badge-neutral')"
+                      th:text="${rj.statut.label}"></span>
+                <span th:if="${restrictedMode}" class="badge-soft badge-warn">Mode Correction Restreinte (HYP-03)</span>
+            </div>
+            <div class="v3-page-subtitle">
+                Fenêtre ODS : <strong th:text="${odsDebut + ' → ' + odsFinEffective}"></strong> ·
+                Profondeur départ attendue : <strong id="headerExpectedDepth" th:text="${expectedStartDepth + ' m'}"></strong>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2" th:if="${rj != null}">
+            <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projet.id}, rid=${rj.id}, type='INTERNE')}"
+               target="_blank" class="btn-v3-secondary btn-v3-sm">Export Interne (avec NPT)</a>
+            <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projet.id}, rid=${rj.id}, type='CLIENT')}"
+               target="_blank" class="btn-v3-secondary btn-v3-sm">Export Client (sans NPT)</a>
+            <form th:if="${rj.statut.name() != 'VALIDE' && isSuperIntendant}"
+                  th:action="@{/projets/{pid}/rjs/{rid}/validate(pid=${projet.id}, rid=${rj.id})}" method="post" class="m-0">
+                <button class="btn-v3-primary btn-v3-sm">Valider</button>
+            </form>
+            <button th:if="${rj.statut.name() == 'VALIDE' && isSuperIntendant}" type="button"
+                    class="btn-v3-secondary btn-v3-sm" data-bs-toggle="modal" data-bs-target="#unlockModal">
+                Déverrouiller
+            </button>
+        </div>
+    </div>
+
+    <form id="rjMainForm" th:action="@{/projets/{pid}/rjs/save(pid=${projet.id})}" method="post">
+        <input type="hidden" name="id" th:value="${rjForm.id}"/>
+        <input type="hidden" name="projetId" th:value="${projet.id}"/>
+
+        <!-- Metadata Strip -->
+        <div class="v3-surface p-4 v3-section-gap">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="v3-label">Date du RJ (dans fenêtre ODS) *</label>
+                    <input type="date" id="rjDateInput" name="dateRapport" class="v3-input"
+                           th:value="${rjForm.dateRapport}" th:min="${odsDebut}" th:max="${odsFinEffective}"
+                           th:readonly="${rj != null}" required/>
+                </div>
+                <div class="col-md-3">
+                    <label class="v3-label">Appareil actif</label>
+                    <select name="appareilId" class="v3-input" th:disabled="${readOnly}">
+                        <option value="">-- Aucun / Auto --</option>
+                        <option th:each="a : ${appareils}" th:value="${a.id}" th:text="${a.nom}"
+                                th:selected="${rjForm.appareilId != null && rjForm.appareilId == a.id}"></option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="v3-label">Clôture du projet (HYP-08)</label>
+                    <select name="clotureType" class="v3-input" th:disabled="${readOnly || restrictedMode}">
+                        <option value="AUCUNE" th:selected="${rjForm.clotureType == 'AUCUNE'}">Aucune (en cours)</option>
+                        <option value="TERMINE" th:selected="${rjForm.clotureType == 'TERMINE'}">Clôturé : Terminé</option>
+                        <option value="ARRETE_ANNULE" th:selected="${rjForm.clotureType == 'ARRETE_ANNULE'}">Clôturé : Arrêté / Annulé</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="v3-label">Motif clôture (si Arrêté)</label>
+                    <input type="text" name="motifCloture" class="v3-input" th:value="${rjForm.motifCloture}"
+                           th:readonly="${readOnly || restrictedMode}" placeholder="Obligatoire si arrêt anticipé"/>
+                </div>
+            </div>
+        </div>
+
+        <!-- 1. Parallel Phases & Billable Services -->
+        <div class="v3-surface p-4 v3-section-gap">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div>
+                    <div class="fw-semibold" style="font-size:14px;">1. Phases &amp; Prestations Facturables</div>
+                    <small class="text-muted">Parallélisme supporté : sélectionnez une phase pour charger ses services associés.</small>
+                </div>
+                <div class="d-flex gap-2" th:if="${!readOnly && !restrictedMode}">
+                    <select id="addPhaseSelect" class="v3-input" style="width:240px; padding:5px 10px;">
+                        <option th:each="ph : ${phases}" th:value="${ph.id}" th:text="${ph.ordre + '. ' + ph.typePhase.libelle}"></option>
+                    </select>
+                    <button type="button" class="btn-v3-secondary btn-v3-sm" onclick="addPhaseBlock()">+ Ajouter Phase</button>
+                </div>
+            </div>
+            <div id="phasesContainer" class="d-flex flex-column gap-3"></div>
+        </div>
+
+        <!-- 2. Non-billable Operations -->
+        <div class="v3-surface p-4 v3-section-gap">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div>
+                    <div class="fw-semibold" style="font-size:14px;">2. Opérations Techniques (Non Facturables)</div>
+                    <small class="text-muted">Paramètres spécifiques par type et remarques libres (exclus des attachements).</small>
+                </div>
+                <div class="d-flex gap-2" th:if="${!readOnly}">
+                    <select id="addOpTypeSelect" class="v3-input" style="width:240px; padding:5px 10px;">
+                        <option th:each="ot : ${operationTypes}" th:value="${ot.id}" th:text="${ot.libelle}"></option>
+                    </select>
+                    <button type="button" class="btn-v3-secondary btn-v3-sm" onclick="addOperationBlock()">+ Ajouter Opération</button>
+                </div>
+            </div>
+            <div id="operationsContainer" class="d-flex flex-column gap-3"></div>
+        </div>
+
+        <!-- 3. Lithology + Preview -->
+        <div class="v3-surface overflow-hidden v3-section-gap">
+            <div class="px-4 py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-color:#f1f5f9 !important;">
+                <div>
+                    <div class="fw-semibold" style="font-size:14px;">3. Lithologie du Jour</div>
+                    <small class="text-muted">Facultatif les jours à 0 m foré (HYP-05). Sinon raccordement depuis <strong id="lithoExpectedDepth" th:text="${expectedStartDepth + ' m'}"></strong>.</small>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn-v3-secondary btn-v3-sm" onclick="openLithoPreviewModal()">
+                        <i class="bi bi-eye"></i>Aperçu Comparatif (Prévisionnel vs Réel)
+                    </button>
+                    <button th:if="${!readOnly}" type="button" class="btn-v3-secondary btn-v3-sm" onclick="addLithoRow()">+ Ajouter Étage</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <div id="lithoValidationError" class="v3-alert v3-alert-error mx-4 mt-3 mb-0" style="display:none;"></div>
+                <table class="v3-table v3-table-compact">
+                    <thead>
+                    <tr><th style="width:110px">De (m)</th><th style="width:110px">À (m)</th><th>Nom Étage</th><th style="width:170px">Nature</th><th>Commentaire</th><th th:if="${!readOnly}" style="width:50px"></th></tr>
+                    </thead>
+                    <tbody id="lithoTbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 4. NPT & 5. Imprévus -->
+        <div class="row g-4 v3-section-gap">
+            <div class="col-lg-6">
+                <div class="v3-surface p-4 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <div class="fw-semibold" style="font-size:14px;">4. NPT (Interne Uniquement)</div>
+                            <small class="text-muted">Masqué au client · Total ≤ 24 h (<span id="nptSumBadge" class="fw-semibold">0</span> h)</small>
+                        </div>
+                        <button th:if="${!readOnly}" type="button" class="btn-v3-secondary btn-v3-sm" onclick="addNptRow()">+ NPT</button>
+                    </div>
+                    <div id="nptContainer" class="d-flex flex-column gap-2"></div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="v3-surface p-4 h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <div class="fw-semibold" style="font-size:14px;">5. Imprévus / Stand-by (Client)</div>
+                            <small class="text-muted">Visible rapport client et déductible du retard OSD.</small>
+                        </div>
+                        <button th:if="${!readOnly}" type="button" class="btn-v3-secondary btn-v3-sm" onclick="addImprevuRow()">+ Imprévu</button>
+                    </div>
+                    <div id="imprevusContainer" class="d-flex flex-column gap-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Remarks & Action Bar -->
+        <div class="v3-surface p-4">
+            <label class="v3-label">Remarques Générales du Jour</label>
+            <textarea name="remarques" class="v3-input mb-4" rows="2" th:readonly="${readOnly}" th:text="${rjForm.remarques}"></textarea>
+
+            <div class="d-flex flex-wrap justify-content-end gap-2" th:if="${!readOnly}">
+                <button type="submit" name="action" value="save" class="btn-v3-secondary">Enregistrer Brouillon</button>
+                <button type="submit" name="action" value="submit" class="btn-v3-secondary">Soumettre au Super Intendant</button>
+                <button th:if="${isSuperIntendant}" type="submit" name="action" value="validate" class="btn-v3-primary">Enregistrer &amp; Valider</button>
+            </div>
+        </div>
+    </form>
+
+    <!-- Lithology Preview Modal -->
+    <div class="modal fade" id="lithoPreviewModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px;">
+                <div class="modal-header border-0 text-white" style="background:#1e293b;">
+                    <h5 class="modal-title fs-6">Aperçu Comparatif Lithologie (Puits Réel à gauche → 3 Puits Proches par distance)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                        <div id="rjLithoSummary" class="v3-alert v3-alert-warn m-0 flex-grow-1"></div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label class="small text-muted text-nowrap fw-semibold" for="rjRadiusInput">Rayon max :</label>
+                            <input type="number" id="rjRadiusInput" min="1" max="500" step="1" value="50" class="v3-input"
+                                   style="width:76px; padding:5px 8px;" onchange="loadRjLithoPreview()"/>
+                            <span class="small text-muted">km</span>
+                        </div>
+                    </div>
+                    <div id="rjLithoSvgContainer" class="litho-svg-wrapper border rounded" style="border-color:#e2e8f0 !important;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Unlock Modal -->
+    <div class="modal fade" id="unlockModal" tabindex="-1" th:if="${rj != null && rj.statut.name() == 'VALIDE' && isSuperIntendant}">
+        <div class="modal-dialog">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px;">
+                <form th:action="@{/projets/{pid}/rjs/{rid}/unlock(pid=${projet.id}, rid=${rj.id})}" method="post">
+                    <div class="modal-header border-0 text-white" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Déverrouiller le RJ</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <label class="v3-label">Motif obligatoire (tracé dans le journal d'audit) *</label>
+                        <textarea name="motif" class="v3-input" rows="3" required placeholder="Précisez la raison du déverrouillage..."></textarea>
+                    </div>
+                    <div class="modal-footer border-top" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Annuler</button>
+                        <button class="btn-v3-primary">Confirmer Déverrouillage</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<th:block id="page-scripts">
+    <script th:src="@{/js/lithology-viewer.js}"></script>
+    <script th:inline="javascript">
+        const PROJET_ID = /*[[${projet.id}]]*/ 1;
+        const READ_ONLY = /*[[${readOnly}]]*/ false;
+        const RESTRICTED = /*[[${restrictedMode}]]*/ false;
+        const CAN_SEE_PRICES = /*[[${canSeePrices}]]*/ false;
+        let EXPECTED_START = /*[[${expectedStartDepth}]]*/ 0;
+        const IS_NEW_RJ = /*[[${rj == null}]]*/ false;
+        const CURRENT_RJ_ID = /*[[${rj != null ? rj.id : null}]]*/ null;
+        const OP_TYPES = JSON.parse(/*[[${opTypesJson}]]*/ '[]');
+        const ALL_SERVICES = JSON.parse(/*[[${allServicesJson}]]*/ '[]');
+        const INITIAL_FORM = JSON.parse(/*[[${initialFormJson}]]*/ '{}');
+        const NATURES = [
+            /*[# th:each="n : ${naturesRoche}"]*/
+            {code: /*[[${n.name()}]]*/ 'SABLE', label: /*[[${n.label}]]*/ 'Sable'},
+            /*[/]*/
+        ];
+        const NPT_CAUSES = JSON.parse(/*[[${nptCausesJson}]]*/ '[]');
+        const IMPREVU_TYPES = [
+            "Stand-by Client (Attente décision diagraphie)",
+            "Arrêt / Suspension de chantier par le client",
+            "Attente confirmation de l'emplacement du point de forage",
+            "Attente modification du programme de forage",
+            "Attente décision client sur problème géologique",
+            "Retard livraison de tubage (Client)",
+            "Retard livraison de la pompe immergée (Client)",
+            "Attente permis de travail",
+            "Attente autorisation / escorte militaire",
+            "Retard réfection piste d'accès / plateforme",
+            "Intempéries — Tempête de sable majeure",
+            "Intempéries — Chaleur extrême / Fortes pluies",
+            "Autre imprévu"
+        ];
+        const ENTITES = [
+            /*[# th:each="e : ${entitesResponsables}"]*/
+            {id: /*[[${e.id}]]*/ 1, label: /*[[${e.libelle}]]*/ 'ENAGEO'},
+            /*[/]*/
+        ];
+        const PROJET_PHASES = [
+            /*[# th:each="ph : ${phases}"]*/
+            {id: /*[[${ph.id}]]*/ 1, label: /*[[${ph.ordre + '. ' + ph.typePhase.libelle}]]*/ 'Phase'},
+            /*[/]*/
+        ];
+
+        function buildServiceRowHtml(srvObj, qtyVal) {
+            const opts = ALL_SERVICES.map(s => {
+                const priceLabel = CAN_SEE_PRICES && s.prixUnitaire != null ? ` — ${s.prixUnitaire} DA` : '';
+                const sel = srvObj && srvObj.id === s.id ? 'selected' : '';
+                return `<option value="${s.id}" ${sel}>${s.code} | ${s.designation} (${s.unite})${priceLabel}</option>`;
+            }).join('');
+            const delBtn = (!READ_ONLY)
+                ? `<button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('tr').remove(); reindexForm()"><i class="bi bi-trash"></i></button>`
+                : '';
+            return `<tr>
+                <td><select class="v3-input srv-select" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${opts}</select></td>
+                <td style="width:140px;"><input type="number" step="0.01" min="0" class="v3-input srv-qty text-end" style="padding:5px 8px;" value="${qtyVal ?? '0'}" ${READ_ONLY ? 'readonly' : ''}/></td>
+                <td style="width:50px;" class="text-center">${delBtn}</td>
+            </tr>`;
+        }
+
+        function renderPhaseBlock(projetPhaseId, phaseLabel, terminee, servicesList) {
+            const card = document.createElement('div');
+            card.className = 'border rounded overflow-hidden phase-block';
+            card.style.borderColor = '#e2e8f0';
+            const rowsHtml = (servicesList || []).map(s => buildServiceRowHtml({id: s.devisServiceId}, s.quantite)).join('');
+
+            card.innerHTML = `
+                <div class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center" style="background:#f8fafc; border-color:#e2e8f0 !important;">
+                    <div>
+                        <input type="hidden" class="phase-id-input" value="${projetPhaseId}"/>
+                        <span class="fw-semibold" style="color:#0f172a;">${phaseLabel}</span>
+                        <label class="ms-3 form-check form-check-inline small">
+                            <input type="checkbox" class="form-check-input phase-done-chk" ${terminee ? 'checked' : ''} ${(READ_ONLY || RESTRICTED) ? 'disabled' : ''}/>
+                            <span class="form-check-label text-muted">Phase terminée ce jour</span>
+                        </label>
+                    </div>
+                    <div class="d-flex gap-2">
+                        ${!READ_ONLY ? `<button type="button" class="btn-v3-secondary btn-v3-sm" onclick="appendServiceRowToBlock(this)">+ Service</button>` : ''}
+                        ${(!READ_ONLY && !RESTRICTED) ? `<button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('.phase-block').remove(); reindexForm()">Retirer phase</button>` : ''}
+                    </div>
+                </div>
+                <table class="v3-table v3-table-compact">
+                    <thead><tr><th>Service du Devis Actif</th><th class="v3-num">Quantité</th><th></th></tr></thead>
+                    <tbody class="phase-srv-tbody">${rowsHtml}</tbody>
+                </table>`;
+            document.getElementById('phasesContainer').appendChild(card);
+            reindexForm();
+        }
+
+        async function addPhaseBlock() {
+            const sel = document.getElementById('addPhaseSelect');
+            const pid = sel.value;
+            const label = sel.options[sel.selectedIndex].text;
+            const dt = document.getElementById('rjDateInput').value;
+            const res = await fetch(`${window.SGPF_CTX}/api/v1/projets/${PROJET_ID}/phases/${pid}/services?date=${dt}`);
+            const srvs = await res.json();
+            const mapped = srvs.map(s => ({devisServiceId: s.id, quantite: ''}));
+            renderPhaseBlock(pid, label, false, mapped);
+        }
+
+        function appendServiceRowToBlock(btn) {
+            const tbody = btn.closest('.phase-block').querySelector('.phase-srv-tbody');
+            tbody.insertAdjacentHTML('beforeend', buildServiceRowHtml(ALL_SERVICES[0], ''));
+            reindexForm();
+        }
+
+        function addOperationBlock(existing) {
+            const typeId = existing ? existing.typeOperationId : Number(document.getElementById('addOpTypeSelect').value);
+            const opType = OP_TYPES.find(t => t.id === typeId) || OP_TYPES[0];
+            if (!opType) return;
+
+            let schema = [];
+            try { schema = JSON.parse(opType.parametresSchemaJson || '[]'); } catch (e) {}
+            let paramValues = {};
+            if (existing && existing.parametresJson) {
+                try { paramValues = JSON.parse(existing.parametresJson); } catch (e) {}
+            }
+
+            const paramsHtml = schema.map(f => {
+                const val = paramValues[f.key] ?? '';
+                return `<div class="col-md-3">
+                    <label class="v3-label mb-1">${f.label}</label>
+                    <input type="${f.type === 'number' ? 'number' : 'text'}" step="any"
+                           class="v3-input op-param-input" style="padding:5px 8px;"
+                           data-key="${f.key}" value="${val}" placeholder="${f.placeholder || ''}" ${READ_ONLY ? 'readonly' : ''}/>
+                </div>`;
+            }).join('');
+
+            const div = document.createElement('div');
+            div.className = 'p-3 rounded border op-block';
+            div.style.background = '#f8fafc';
+            div.style.borderColor = '#e2e8f0';
+            div.innerHTML = `
+                <input type="hidden" class="op-type-id" value="${opType.id}"/>
+                <input type="hidden" class="op-params-json"/>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <div class="d-flex align-items-center gap-2 flex-grow-1 me-2">
+                        <span class="badge-soft badge-info">${opType.libelle}</span>
+                        <input type="text" class="v3-input op-name-input" style="max-width:300px; padding:4px 8px;"
+                               value="${existing ? (existing.nomOperation || opType.libelle) : opType.libelle}" ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                    ${!READ_ONLY ? `<button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('.op-block').remove(); reindexForm()"><i class="bi bi-trash"></i></button>` : ''}
+                </div>
+                <div class="row g-2 mb-2">${paramsHtml}</div>
+                <textarea class="v3-input op-comment-input" rows="2" placeholder="Commentaire opération (observation technique...)" ${READ_ONLY ? 'readonly' : ''}>${existing ? (existing.commentaire || '') : ''}</textarea>`;
+            document.getElementById('operationsContainer').appendChild(div);
+            reindexForm();
+        }
+
+        function addLithoRow(existing) {
+            const tbody = document.getElementById('lithoTbody');
+            let defaultDe = EXPECTED_START;
+            if (!existing && tbody.rows.length > 0) {
+                const lastRow = tbody.rows[tbody.rows.length - 1];
+                const lastA = lastRow.querySelector('.litho-a')?.value;
+                if (lastA !== undefined && lastA !== '') {
+                    defaultDe = lastA;
+                } else {
+                    const lastDe = lastRow.querySelector('.litho-de')?.value;
+                    if (lastDe !== undefined && lastDe !== '') defaultDe = lastDe;
+                }
+            }
+            const natOpts = NATURES.map(n => `<option value="${n.code}" ${existing && existing.natureRoche === n.code ? 'selected' : ''}>${n.label}</option>`).join('');
+            const tr = document.createElement('tr');
+            tr.className = 'litho-row';
+            const initDe = existing ? existing.profondeurDe : defaultDe;
+            const minA = initDe !== '' && !Number.isNaN(Number(initDe)) ? (Number(initDe) + 0.1).toFixed(1) : '0.1';
+            tr.innerHTML = `
+                <td><input type="number" step="0.1" min="0" class="v3-input litho-de" style="padding:5px 8px;" value="${initDe}" oninput="this.dataset.manual='true'; syncLithoEndMin(this); validateLithoRows(false)" ${READ_ONLY ? 'readonly' : ''}/></td>
+                <td><input type="number" step="0.1" min="${minA}" class="v3-input litho-a" style="padding:5px 8px;" value="${existing ? existing.profondeurA : ''}" oninput="propagateLithoEnd(this); validateLithoRows(false)" ${READ_ONLY ? 'readonly' : ''}/></td>
+                <td><input type="text" class="v3-input litho-etage" style="padding:5px 8px;" value="${existing ? (existing.nomEtage || '') : ''}" placeholder="ex: Trias Salifère" ${READ_ONLY ? 'readonly' : ''}/></td>
+                <td><select class="v3-input litho-nature" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${natOpts}</select></td>
+                <td><input type="text" class="v3-input litho-comment" style="padding:5px 8px;" value="${existing ? (existing.commentaire || '') : ''}" placeholder="Observations..." ${READ_ONLY ? 'readonly' : ''}/></td>
+                ${!READ_ONLY ? `<td><button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('tr').remove(); validateLithoRows(false); reindexForm()"><i class="bi bi-trash"></i></button></td>` : ''}`;
+            tbody.appendChild(tr);
+            validateLithoRows(false);
+            reindexForm();
+        }
+
+        function syncLithoEndMin(inputDe) {
+            const tr = inputDe.closest('tr');
+            const inputA = tr?.querySelector('.litho-a');
+            if (inputA && inputDe.value !== '' && !Number.isNaN(Number(inputDe.value))) {
+                inputA.min = (Number(inputDe.value) + 0.1).toFixed(1);
+            }
+        }
+
+        function propagateLithoEnd(inputA) {
+            const tr = inputA.closest('tr');
+            const nextTr = tr.nextElementSibling;
+            if (nextTr) {
+                const nextDe = nextTr.querySelector('.litho-de');
+                if (nextDe && nextDe.dataset.manual !== 'true' && inputA.value !== '') {
+                    nextDe.value = inputA.value;
+                    syncLithoEndMin(nextDe);
+                }
+            }
+        }
+
+        function validateLithoRows(strictRequireEnd) {
+            let valid = true;
+            let errorMessage = '';
+            document.querySelectorAll('.litho-row').forEach((tr, idx) => {
+                const deEl = tr.querySelector('.litho-de');
+                const aEl = tr.querySelector('.litho-a');
+                const deRaw = deEl.value.trim();
+                const aRaw = aEl.value.trim();
+                deEl.style.borderColor = '#cbd5e1';
+                aEl.style.borderColor = '#cbd5e1';
+                if (deRaw === '' && aRaw === '') return;
+
+                if (strictRequireEnd && (deRaw === '' || aRaw === '')) {
+                    valid = false;
+                    if (deRaw === '') deEl.style.borderColor = '#dc2626';
+                    if (aRaw === '') aEl.style.borderColor = '#dc2626';
+                    errorMessage = `Ligne lithologie #${idx + 1} incomplète : veuillez saisir les profondeurs De et À.`;
+                    return;
+                }
+                if (deRaw !== '' && aRaw !== '' && Number(aRaw) <= Number(deRaw)) {
+                    valid = false;
+                    deEl.style.borderColor = '#dc2626';
+                    aEl.style.borderColor = '#dc2626';
+                    errorMessage = `Profondeur invalide (ligne #${idx + 1}) : la profondeur de fin (${aRaw} m) doit être strictement supérieure au début (${deRaw} m).`;
+                }
+            });
+            const errBox = document.getElementById('lithoValidationError');
+            if (errBox) {
+                errBox.style.display = valid ? 'none' : 'flex';
+                errBox.textContent = errorMessage;
+            }
+            return valid;
+        }
+
+        if (IS_NEW_RJ) {
+            document.getElementById('rjDateInput')?.addEventListener('change', async (ev) => {
+                const dt = ev.target.value;
+                if (!dt) return;
+                const res = await fetch(`${window.SGPF_CTX}/api/v1/projets/${PROJET_ID}/expected-depth?date=${dt}`);
+                if (res.ok) {
+                    const json = await res.json();
+                    EXPECTED_START = json.expectedStartDepth ?? 0;
+                    document.getElementById('headerExpectedDepth').textContent = EXPECTED_START + ' m';
+                    document.getElementById('lithoExpectedDepth').textContent = EXPECTED_START + ' m';
+                    const firstDe = document.querySelector('#lithoTbody tr:first-child .litho-de');
+                    if (firstDe && firstDe.dataset.manual !== 'true') {
+                        firstDe.value = EXPECTED_START;
+                        syncLithoEndMin(firstDe);
+                        validateLithoRows(false);
+                    }
+                }
+            });
+        }
+
+        async function loadRjLithoPreview() {
+            const draftStages = [];
+            document.querySelectorAll('.litho-row').forEach(tr => {
+                const de = tr.querySelector('.litho-de').value;
+                const a = tr.querySelector('.litho-a').value;
+                const etage = tr.querySelector('.litho-etage').value;
+                const nature = tr.querySelector('.litho-nature').value;
+                const cmt = tr.querySelector('.litho-comment').value;
+                if (de !== '' && a !== '' && Number(a) > Number(de)) {
+                    draftStages.push({de: Number(de), a: Number(a), etage, nature, commentaire: cmt});
+                }
+            });
+            const radiusKm = document.getElementById('rjRadiusInput')?.value || '50';
+            const params = new URLSearchParams({threshold: '250', maxRadiusKm: radiusKm});
+            if (CURRENT_RJ_ID !== null) {
+                params.set('excludeRjId', String(CURRENT_RJ_ID));
+            }
+            const rjDateVal = document.getElementById('rjDateInput')?.value;
+            if (rjDateVal) {
+                params.set('rjDate', rjDateVal);
+            }
+            const res = await fetch(`${window.SGPF_CTX}/api/v1/projets/${PROJET_ID}/lithologie-comparaison?${params.toString()}`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(draftStages)
+            });
+            const data = await res.json();
+            const refCount = Math.max(0, (data.columns?.length || 0) - 1);
+            document.getElementById('rjLithoSummary').innerHTML =
+                `<span><strong>${refCount} puits comparable(s)</strong> dans un rayon de ${Math.round(data.maxRadiusKm || Number(radiusKm))} km (max 3) · <strong>Durée moy. :</strong> ${data.averageProductionDays} jours · <strong>Corrélations :</strong> ${data.arcs.length} arcs</span>`;
+            SgpfLithoViewer.render('rjLithoSvgContainer', data);
+        }
+
+        async function openLithoPreviewModal() {
+            if (!validateLithoRows(true)) {
+                return;
+            }
+            await loadRjLithoPreview();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('lithoPreviewModal')).show();
+        }
+
+        function uniqueValues(arr) {
+            return [...new Set(arr)];
+        }
+
+        function addNptRow(existing) {
+            const existingCause = existing ? NPT_CAUSES.find(c => c.id === existing.causeNptId) : null;
+            const origines = uniqueValues(NPT_CAUSES.map(c => c.origine));
+            const selOrigine = existingCause ? existingCause.origine : (origines[0] || '');
+
+            const div = document.createElement('div');
+            div.className = 'p-3 rounded border npt-block';
+            div.style.background = '#f8fafc';
+            div.style.borderColor = '#e2e8f0';
+
+            const entOpts = ENTITES.map(e => `<option value="${e.id}" ${existing && existing.entiteResponsableId === e.id ? 'selected' : ''}>${e.label}</option>`).join('');
+            const origOpts = origines.map(o => `<option value="${o}" ${o === selOrigine ? 'selected' : ''}>${o}</option>`).join('');
+
+            div.innerHTML = `
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="v3-label">Origine</label>
+                        <select class="v3-input npt-origine" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${origOpts}</select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="v3-label">Niveau 1 (Catégorie)</label>
+                        <select class="v3-input npt-niv1" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}></select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="v3-label">Niveau 2 (Cause précise)</label>
+                        <select class="v3-input npt-cause" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}></select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="v3-label">Durée (h)</label>
+                        <input type="number" step="0.25" min="0.25" max="24" class="v3-input npt-hrs" style="padding:5px 8px;" value="${existing ? existing.dureeHeures : '1'}" oninput="updateNptSum()" ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                    <div class="col-md-1 text-end">
+                        ${!READ_ONLY ? `<button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('.npt-block').remove(); updateNptSum(); reindexForm()"><i class="bi bi-trash"></i></button>` : ''}
+                    </div>
+                    <div class="col-md-5">
+                        <label class="v3-label">Entité responsable</label>
+                        <select class="v3-input npt-entite" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${entOpts}</select>
+                    </div>
+                    <div class="col-md-7">
+                        <label class="v3-label">Commentaire interne</label>
+                        <input type="text" class="v3-input npt-comment" style="padding:5px 8px;" value="${existing ? (existing.commentaire || '') : ''}" placeholder="Précisions techniques NPT..." ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                </div>`;
+
+            const origSel = div.querySelector('.npt-origine');
+            const niv1Sel = div.querySelector('.npt-niv1');
+            const causeSel = div.querySelector('.npt-cause');
+
+            function populateNiv1(targetNiv1, targetCauseId) {
+                const n1List = uniqueValues(NPT_CAUSES.filter(c => c.origine === origSel.value).map(c => c.niveau1));
+                niv1Sel.innerHTML = n1List.map(n1 => `<option value="${n1}" ${n1 === targetNiv1 ? 'selected' : ''}>${n1}</option>`).join('');
+                populateNiv2(targetCauseId);
+            }
+
+            function populateNiv2(targetCauseId) {
+                const items = NPT_CAUSES.filter(c => c.origine === origSel.value && c.niveau1 === niv1Sel.value);
+                causeSel.innerHTML = items.map(c => `<option value="${c.id}" ${c.id === targetCauseId ? 'selected' : ''}>${c.niveau2}</option>`).join('');
+            }
+
+            origSel.addEventListener('change', () => populateNiv1(null, null));
+            niv1Sel.addEventListener('change', () => populateNiv2(null));
+            populateNiv1(existingCause ? existingCause.niveau1 : null, existingCause ? existingCause.id : null);
+
+            document.getElementById('nptContainer').appendChild(div);
+            updateNptSum();
+            reindexForm();
+        }
+
+        function updateNptSum() {
+            let sum = 0;
+            document.querySelectorAll('.npt-hrs').forEach(i => sum += Number(i.value || 0));
+            const badge = document.getElementById('nptSumBadge');
+            badge.textContent = sum.toFixed(2).replace(/\.00$/, '');
+            badge.style.color = sum > 24 ? '#b91c1c' : '#0f172a';
+        }
+
+        function addImprevuRow(existing) {
+            const currentType = existing ? (existing.typeImprevu || '') : IMPREVU_TYPES[0];
+            const typeList = (currentType && !IMPREVU_TYPES.includes(currentType))
+                ? [currentType, ...IMPREVU_TYPES]
+                : IMPREVU_TYPES;
+            const typeOpts = typeList.map(t => `<option value="${t}" ${t === currentType ? 'selected' : ''}>${t}</option>`).join('');
+
+            const respLabels = ENTITES.map(e => e.label);
+            const currentResp = existing && existing.responsable ? existing.responsable : (respLabels.find(l => l.includes('Client')) || respLabels[0] || 'Client');
+            const fullRespList = (currentResp && !respLabels.includes(currentResp)) ? [currentResp, ...respLabels] : respLabels;
+            const respOpts = fullRespList.map(r => `<option value="${r}" ${r === currentResp ? 'selected' : ''}>${r}</option>`).join('');
+
+            const div = document.createElement('div');
+            div.className = 'p-3 rounded border imp-block';
+            div.style.background = '#f8fafc';
+            div.style.borderColor = '#e2e8f0';
+            div.innerHTML = `
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-7">
+                        <label class="v3-label">Type d'imprévu *</label>
+                        <select class="v3-input imp-type" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${typeOpts}</select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="v3-label">Entité responsable *</label>
+                        <select class="v3-input imp-resp" style="padding:5px 8px;" ${READ_ONLY ? 'disabled' : ''}>${respOpts}</select>
+                    </div>
+                    <div class="col-md-1 text-end">
+                        ${!READ_ONLY ? `<button type="button" class="btn-v3-danger btn-v3-sm" onclick="this.closest('.imp-block').remove(); reindexForm()"><i class="bi bi-trash"></i></button>` : ''}
+                    </div>
+                    <div class="col-md-4">
+                        <label class="v3-label">Durée d'arrêt (heures)</label>
+                        <input type="number" step="0.5" min="0" max="24" class="v3-input imp-hrs" style="padding:5px 8px;" value="${existing ? existing.dureeHeures : '0'}" ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="v3-label">Prolongation OSD (jours)</label>
+                        <input type="number" step="1" min="0" class="v3-input imp-days" style="padding:5px 8px;" value="${existing ? existing.joursImpactDelai : '0'}" title="Jours ajoutés à la fin OSD et déduits du retard (DEC-01)" ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                    <div class="col-md-4 pb-1">
+                        <label class="form-check small m-0">
+                            <input type="checkbox" class="form-check-input imp-affecte" ${!existing || existing.affecteDateFin ? 'checked' : ''} ${READ_ONLY ? 'disabled' : ''}/>
+                            Déduit du retard projet
+                        </label>
+                    </div>
+                    <div class="col-12">
+                        <label class="v3-label">Commentaire (visible dans l'export Client)</label>
+                        <input type="text" class="v3-input imp-comment" style="padding:5px 8px;" value="${existing ? (existing.commentaire || '') : ''}" placeholder="Précisions pour le rapport client..." ${READ_ONLY ? 'readonly' : ''}/>
+                    </div>
+                </div>`;
+            document.getElementById('imprevusContainer').appendChild(div);
+            reindexForm();
+        }
+
+        function reindexForm() {
+            document.querySelectorAll('.phase-block').forEach((pb, pIdx) => {
+                pb.querySelector('.phase-id-input').name = `phases[${pIdx}].projetPhaseId`;
+                pb.querySelector('.phase-done-chk').name = `phases[${pIdx}].phaseTermineeCeJour`;
+                pb.querySelectorAll('.phase-srv-tbody tr').forEach((tr, sIdx) => {
+                    tr.querySelector('.srv-select').name = `phases[${pIdx}].services[${sIdx}].devisServiceId`;
+                    tr.querySelector('.srv-qty').name = `phases[${pIdx}].services[${sIdx}].quantite`;
+                });
+            });
+            document.querySelectorAll('.op-block').forEach((ob, oIdx) => {
+                ob.querySelector('.op-type-id').name = `operations[${oIdx}].typeOperationId`;
+                ob.querySelector('.op-name-input').name = `operations[${oIdx}].nomOperation`;
+                ob.querySelector('.op-comment-input').name = `operations[${oIdx}].commentaire`;
+                const pObj = {};
+                ob.querySelectorAll('.op-param-input').forEach(inp => pObj[inp.getAttribute('data-key')] = inp.value);
+                const jsonInp = ob.querySelector('.op-params-json');
+                jsonInp.name = `operations[${oIdx}].parametresJson`;
+                jsonInp.value = JSON.stringify(pObj);
+            });
+            document.querySelectorAll('.litho-row').forEach((lr, lIdx) => {
+                lr.querySelector('.litho-de').name = `lithologies[${lIdx}].profondeurDe`;
+                lr.querySelector('.litho-a').name = `lithologies[${lIdx}].profondeurA`;
+                lr.querySelector('.litho-etage').name = `lithologies[${lIdx}].nomEtage`;
+                lr.querySelector('.litho-nature').name = `lithologies[${lIdx}].natureRoche`;
+                lr.querySelector('.litho-comment').name = `lithologies[${lIdx}].commentaire`;
+            });
+            document.querySelectorAll('.npt-block').forEach((nb, nIdx) => {
+                nb.querySelector('.npt-cause').name = `npts[${nIdx}].causeNptId`;
+                nb.querySelector('.npt-entite').name = `npts[${nIdx}].entiteResponsableId`;
+                nb.querySelector('.npt-hrs').name = `npts[${nIdx}].dureeHeures`;
+                nb.querySelector('.npt-comment').name = `npts[${nIdx}].commentaire`;
+            });
+            document.querySelectorAll('.imp-block').forEach((ib, iIdx) => {
+                ib.querySelector('.imp-type').name = `imprevus[${iIdx}].typeImprevu`;
+                ib.querySelector('.imp-hrs').name = `imprevus[${iIdx}].dureeHeures`;
+                ib.querySelector('.imp-days').name = `imprevus[${iIdx}].joursImpactDelai`;
+                ib.querySelector('.imp-resp').name = `imprevus[${iIdx}].responsable`;
+                ib.querySelector('.imp-comment').name = `imprevus[${iIdx}].commentaire`;
+                ib.querySelector('.imp-affecte').name = `imprevus[${iIdx}].affecteDateFin`;
+            });
+        }
+
+        document.getElementById('rjMainForm').addEventListener('submit', (ev) => {
+            if (!validateLithoRows(true)) {
+                ev.preventDefault();
+                document.getElementById('lithoValidationError')?.scrollIntoView({behavior: 'smooth', block: 'center'});
+                return;
+            }
+            reindexForm();
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            (INITIAL_FORM.phases || []).forEach(p => {
+                const phMeta = PROJET_PHASES.find(x => x.id === p.projetPhaseId);
+                renderPhaseBlock(p.projetPhaseId, phMeta ? phMeta.label : ('Phase #' + p.projetPhaseId), p.phaseTermineeCeJour, p.services);
+            });
+            (INITIAL_FORM.operations || []).forEach(o => addOperationBlock(o));
+            (INITIAL_FORM.lithologies || []).forEach(l => addLithoRow(l));
+            (INITIAL_FORM.npts || []).forEach(n => addNptRow(n));
+            (INITIAL_FORM.imprevus || []).forEach(i => addImprevuRow(i));
+        });
+    </script>
+</th:block>
+</body>
+</html>

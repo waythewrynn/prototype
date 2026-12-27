@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" th:fragment="page(title, content, extraScripts)">
+<head th:replace="~{fragments/layout :: head(${title})}"></head>
+<body th:attr="data-sgpf-role=${activeRole != null ? activeRole.label : ''},
+               data-sgpf-role-code=${activeRole != null ? activeRole.name() : ''},
+               data-sgpf-user=${activeUserNom != null ? activeUserNom : ''},
+               data-sgpf-uri=${currentUri != null ? currentUri : ''},
+               data-sgpf-title=${title != null ? title : ''}">
+<!-- ZONE 1: Slim 44px Top Bar -->
+<header class="v3-topbar no-print">
+    <a class="v3-brand" th:href="@{/}">
+        <img th:src="@{/img/enageo-logo.png}" alt="E.NA.GEO" class="v3-brand-logo"/>
+        <span>E.NA.GEO — Production Forage</span>
+    </a>
+
+    <div class="v3-topbar-right">
+        <button type="button" id="sgpfAnnotateBtn" class="v3-topbar-annotate-btn no-print"
+                data-annotator-ignore="true"
+                title="Annoter cet écran et capturer un feedback (Alt+A)">
+            <i class="bi bi-pencil-square"></i>
+            <span>Annoter</span>
+        </button>
+        <form th:action="@{/switch-role}" method="post" class="d-flex align-items-center gap-2 m-0">
+            <span class="small d-none d-sm-inline" style="color:#cbd5e1;">Profil :</span>
+            <select name="role" class="v3-persona-select" onchange="this.form.submit()" title="Basculer de rôle pour la démonstration">
+                <option th:each="r : ${allRoles}"
+                        th:value="${r.name()}"
+                        th:text="${r.label}"
+                        th:selected="${r == activeRole}"></option>
+            </select>
+        </form>
+    </div>
+</header>
+
+<!-- BODY SPLIT -->
+<div class="v3-body">
+    <!-- ZONE 2: Clean 232px Left Sidebar -->
+    <aside class="v3-sidebar no-print">
+        <div class="v3-userbox">
+            <div class="d-flex align-items-center justify-content-between gap-2">
+                <span class="fw-semibold text-truncate" th:text="${activeUserNom}">Utilisateur</span>
+            </div>
+            <div class="d-flex align-items-center justify-content-between pt-1 border-top" style="border-color:#f1f5f9 !important;">
+                <span class="badge-soft badge-info" th:text="${activeRole.label}">Rôle</span>
+                <span class="text-muted">Ex. <strong>2026</strong></span>
+            </div>
+        </div>
+
+        <nav class="v3-accordion" aria-label="Navigation principale">
+            <!-- 1. Monitoring -->
+            <div>
+                <button type="button" class="v3-acc-btn"
+                        th:classappend="${currentUri != null && currentUri.startsWith('/dashboard')} ? ' active'"
+                        onclick="toggleV3Acc(this)">
+                    <span>Monitoring &amp; KPI</span>
+                    <span class="v3-acc-icon">−</span>
+                </button>
+                <ul class="v3-submenu">
+                    <li>
+                        <a th:href="@{/dashboard}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/dashboard')} ? ' nav-active'">
+                            Tableau de bord
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- 2. Gestion de Projet & Suivi -->
+            <div>
+                <button type="button" class="v3-acc-btn"
+                        th:classappend="${currentUri != null && currentUri.startsWith('/projets')} ? ' active'"
+                        onclick="toggleV3Acc(this)">
+                    <span>Gestion &amp; Suivi</span>
+                    <span class="v3-acc-icon">−</span>
+                </button>
+                <ul class="v3-submenu">
+                    <li>
+                        <a th:href="@{/projets}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/projets')} ? ' nav-active'">
+                            Liste des Projets
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- 3. Facturation -->
+            <div th:if="${canSeePrices}">
+                <button type="button" class="v3-acc-btn"
+                        th:classappend="${currentUri != null && currentUri.startsWith('/attachements')} ? ' active'"
+                        onclick="toggleV3Acc(this)">
+                    <span>Facturation</span>
+                    <span class="v3-acc-icon">−</span>
+                </button>
+                <ul class="v3-submenu">
+                    <li>
+                        <a th:href="@{/attachements}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/attachements')} ? ' nav-active'">
+                            Attachements
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- 4. Référentiels & ACL -->
+            <div>
+                <button type="button" class="v3-acc-btn"
+                        th:classappend="${currentUri != null && currentUri.startsWith('/referentiels')} ? ' active'"
+                        onclick="toggleV3Acc(this)">
+                    <span>Référentiels &amp; ACL</span>
+                    <span class="v3-acc-icon">−</span>
+                </button>
+                <ul class="v3-submenu">
+                    <li>
+                        <a th:href="@{/referentiels/contrats}"
+                           th:classappend="${currentUri != null && (currentUri.equals('/referentiels') || currentUri.startsWith('/referentiels/contrats') || currentUri.startsWith('/referentiels/programmes'))} ? ' nav-active'">
+                            Contrats &amp; Programmes
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/referentiels/puits}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/referentiels/puits')} ? ' nav-active'">
+                            Puits
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/referentiels/templates}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/referentiels/templates')} ? ' nav-active'">
+                            Modèles de Phases
+                        </a>
+                    </li>
+                    <li>
+                        <a th:href="@{/referentiels/appareils}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/referentiels/appareils')} ? ' nav-active'">
+                            Appareils
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- 5. Prototype & Retours -->
+            <div>
+                <button type="button" class="v3-acc-btn"
+                        th:classappend="${currentUri != null && currentUri.startsWith('/feedback')} ? ' active'"
+                        onclick="toggleV3Acc(this)">
+                    <span>Prototype &amp; Retours</span>
+                    <span class="v3-acc-icon">−</span>
+                </button>
+                <ul class="v3-submenu">
+                    <li>
+                        <a th:href="@{/feedback}"
+                           th:classappend="${currentUri != null && currentUri.startsWith('/feedback')} ? ' nav-active'">
+                            Journal Feedback
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </nav>
+
+        <div class="v3-sidebar-footer">
+            <div class="fw-semibold" style="color:#334155;">Support / Assistance</div>
+            <div>Tél IP : <strong style="color:#1d4ed8;">2227 - 2216</strong></div>
+        </div>
+    </aside>
+
+    <!-- ZONE 3: Airy Main Workspace -->
+    <main class="v3-workspace">
+        <div class="v3-container">
+            <div th:if="${successMsg}" class="v3-alert v3-alert-ok alert-dismissible fade show no-print" role="alert">
+                <span><i class="bi bi-check-circle me-2"></i><span th:text="${successMsg}"></span></span>
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+            </div>
+            <div th:if="${warningMsg}" class="v3-alert v3-alert-warn alert-dismissible fade show no-print" role="alert">
+                <span><i class="bi bi-exclamation-triangle me-2"></i><span th:text="${warningMsg}"></span></span>
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+            </div>
+            <div th:if="${errorMsg}" class="v3-alert v3-alert-error alert-dismissible fade show no-print" role="alert">
+                <span><i class="bi bi-x-octagon me-2"></i><span th:text="${errorMsg}"></span></span>
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert"></button>
+            </div>
+
+            <th:block th:replace="${content}"/>
+        </div>
+    </main>
+</div>
+
+<th:block th:replace="~{fragments/layout :: scripts}"/>
+<th:block th:if="${extraScripts != null}" th:replace="${extraScripts}"/>
+</body>
+</html>

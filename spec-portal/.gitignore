@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Local config & environment
+.env
+.env.*
+!.env.example
+*.local
+
+# Spec Studio local workspace & runtime state
+# (Each project under projects/ is its own standalone Git repository)
+projects/
+projects.json
+.checks/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

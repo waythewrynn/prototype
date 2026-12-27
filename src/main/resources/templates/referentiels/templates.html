@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/shell :: page('Modèles de Phases', ~{::#page-content}, ~{::#page-scripts})}">
+<body>
+<div id="page-content">
+    <div class="v3-page-header">
+        <div>
+            <div class="v3-page-kicker">Référentiels · Forage d'Eau</div>
+            <h1 class="v3-page-title">Modèles de Phases</h1>
+            <div class="v3-page-subtitle">Templates réutilisables de séquence de phases (les services restent associés au niveau de chaque projet selon son programme)</div>
+        </div>
+        <button th:if="${isSuperIntendant}" type="button" class="btn-v3-primary" data-bs-toggle="modal" data-bs-target="#createTemplateModal">
+            + Nouveau Modèle
+        </button>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-md-6" th:each="t : ${templates}">
+            <div class="v3-surface p-4 h-100">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <div class="fw-semibold" style="font-size:15px;" th:text="${t.nom}"></div>
+                    <span class="badge-soft badge-info" th:text="${#lists.size(t.items) + ' phases'}"></span>
+                </div>
+                <p class="small text-muted mb-3" th:text="${t.description}"></p>
+                <div class="d-flex flex-column gap-1 small">
+                    <div class="d-flex justify-content-between align-items-center py-2 border-bottom" style="border-color:#f1f5f9 !important;" th:each="item : ${t.items}">
+                        <div>
+                            <strong th:text="${item.ordre + '. '}"></strong>
+                            <span th:text="${item.typePhase.libelle}"></span>
+                        </div>
+                        <span class="badge-soft badge-neutral" th:text="${item.dureeJoursDefaut + ' j'}"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Phase Template Modal -->
+    <div class="modal fade" id="createTemplateModal" tabindex="-1" th:if="${isSuperIntendant}">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius:8px; overflow:hidden;">
+                <form id="createTemplateForm" th:action="@{/referentiels/templates}" method="post">
+                    <div class="modal-header border-0 text-white px-4 py-3" style="background:#1e293b;">
+                        <h5 class="modal-title fs-6">Nouveau Modèle de Phases</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-5">
+                                <label class="v3-label">Nom du modèle *</label>
+                                <input type="text" name="nom" class="v3-input" placeholder="ex: Forage d'Eau + Endoscopie" required/>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="v3-label">Description</label>
+                                <input type="text" name="description" class="v3-input" placeholder="Usage ou contexte du modèle..."/>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="v3-page-kicker m-0">Sélectionner les phases (dans l'ordre souhaité)</div>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn-v3-secondary btn-v3-sm" onclick="toggleAllTemplatePhases(true)">Tout sélectionner</button>
+                                <button type="button" class="btn-v3-secondary btn-v3-sm" onclick="toggleAllTemplatePhases(false)">Tout décocher</button>
+                            </div>
+                        </div>
+
+                        <div class="border rounded" style="max-height:380px; overflow-y:auto; border-color:#e2e8f0 !important;">
+                            <table class="v3-table v3-table-compact">
+                                <thead style="position:sticky; top:0; background:#fcfcfd; z-index:2;">
+                                <tr>
+                                    <th style="width:44px;"></th>
+                                    <th>Phase</th>
+                                    <th style="width:120px;">Durée (j)</th>
+                                    <th style="width:90px;" class="v3-num">Ordre</th>
+                                </tr>
+                                </thead>
+                                <tbody id="tplPhaseTbody">
+                                <tr th:each="tp : ${typePhases}" class="tpl-phase-row">
+                                    <td class="text-center">
+                                        <input type="checkbox" class="form-check-input tpl-phase-chk" th:value="${tp.id}"/>
+                                    </td>
+                                    <td>
+                                        <span class="fw-semibold" th:text="${tp.libelle}"></span>
+                                        <span th:if="${tp.estForage}" class="badge-soft badge-info ms-1">Forage</span>
+                                    </td>
+                                    <td>
+                                        <input type="number" min="1" max="120" value="3" class="v3-input tpl-phase-days" style="padding:4px 8px;"/>
+                                    </td>
+                                    <td class="v3-num">
+                                        <button type="button" class="btn-v3-secondary btn-v3-sm px-2 py-0" onclick="moveTplRow(this, -1)" title="Monter">↑</button>
+                                        <button type="button" class="btn-v3-secondary btn-v3-sm px-2 py-0" onclick="moveTplRow(this, 1)" title="Descendre">↓</button>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="tplHiddenInputs"></div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3" style="background:#f8fafc;">
+                        <button type="button" class="btn-v3-secondary" data-bs-dismiss="modal">Annuler</button>
+                        <button type="submit" class="btn-v3-primary">Créer le Modèle</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<th:block id="page-scripts">
+    <script>
+        function moveTplRow(btn, dir) {
+            const tr = btn.closest('tr');
+            const tbody = tr.parentNode;
+            if (dir < 0 && tr.previousElementSibling) {
+                tbody.insertBefore(tr, tr.previousElementSibling);
+            } else if (dir > 0 && tr.nextElementSibling) {
+                tbody.insertBefore(tr.nextElementSibling, tr);
+            }
+        }
+
+        function toggleAllTemplatePhases(state) {
+            document.querySelectorAll('.tpl-phase-chk').forEach(c => c.checked = state);
+        }
+
+        const tplForm = document.getElementById('createTemplateForm');
+        if (tplForm) {
+            tplForm.addEventListener('submit', (e) => {
+                const holder = document.getElementById('tplHiddenInputs');
+                holder.innerHTML = '';
+                let count = 0;
+                document.querySelectorAll('#tplPhaseTbody tr').forEach(tr => {
+                    const chk = tr.querySelector('.tpl-phase-chk');
+                    const days = tr.querySelector('.tpl-phase-days').value || '3';
+                    if (chk && chk.checked) {
+                        const i1 = document.createElement('input');
+                        i1.type = 'hidden';
+                        i1.name = 'typePhaseIds';
+                        i1.value = chk.value;
+                        const i2 = document.createElement('input');
+                        i2.type = 'hidden';
+                        i2.name = 'dureesJours';
+                        i2.value = days;
+                        holder.appendChild(i1);
+                        holder.appendChild(i2);
+                        count++;
+                    }
+                });
+                if (count === 0) {
+                    e.preventDefault();
+                    alert('Veuillez sélectionner au moins une phase pour le modèle.');
+                }
+            });
+        }
+    </script>
+</th:block>
+</body>
+</html>

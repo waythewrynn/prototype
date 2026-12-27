@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: sgpf-prototype
+  profiles:
+    active: h2
+  thymeleaf:
+    cache: false
+    encoding: UTF-8
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
+
+server:
+  port: 8080

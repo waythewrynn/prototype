@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Export Rapport Journalier')}"></head>
+<body class="bg-white" style="padding: 24px;">
+<div class="mx-auto" style="max-width: 980px;">
+    <div class="d-flex justify-content-between align-items-center mb-4 no-print">
+        <a th:href="@{/projets/{pid}/rjs/{rid}(pid=${projetId}, rid=${report.rjId()})}" class="btn-v3-secondary btn-v3-sm">
+            ← Retour au RJ
+        </a>
+        <div class="d-flex gap-2">
+            <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projetId}, rid=${report.rjId()}, type='INTERNE')}"
+               th:class="${report.exportType() == 'INTERNE'} ? 'btn-v3-primary btn-v3-sm' : 'btn-v3-secondary btn-v3-sm'">Rapport Interne</a>
+            <a th:href="@{/projets/{pid}/rjs/{rid}/export(pid=${projetId}, rid=${report.rjId()}, type='CLIENT')}"
+               th:class="${report.exportType() == 'CLIENT'} ? 'btn-v3-primary btn-v3-sm' : 'btn-v3-secondary btn-v3-sm'">Rapport Client</a>
+            <button class="btn-v3-secondary btn-v3-sm" onclick="window.print()"><i class="bi bi-printer"></i>Imprimer / PDF</button>
+        </div>
+    </div>
+
+    <div class="v3-surface p-4">
+        <div class="d-flex justify-content-between align-items-start pb-4 mb-4 border-bottom" style="border-color:#e2e8f0 !important;">
+            <div class="d-flex align-items-start gap-3">
+                <img th:src="@{/img/enageo-logo.png}" alt="E.NA.GEO" style="width:40px; height:40px; border-radius:6px; object-fit:cover;"/>
+                <div>
+                    <div class="v3-page-kicker">E.NA.GEO — Rapport Journalier de Forage</div>
+                    <h2 class="v3-page-title mb-1" th:text="${report.projetNom()}"></h2>
+                    <div class="small text-muted">
+                        Puits <strong class="text-dark" th:text="${report.puitsNom()}"></strong> ·
+                        Appareil <strong class="text-dark" th:text="${report.appareilNom()}"></strong> ·
+                        Client <span th:text="${report.clientNom()}"></span> (<span th:text="${report.contratRef()}"></span>)
+                    </div>
+                </div>
+            </div>
+            <div class="text-end">
+                <span class="badge-soft"
+                      th:classappend="${report.exportType() == 'CLIENT'} ? 'badge-ok' : 'badge-info'"
+                      th:text="${report.exportType() == 'CLIENT'} ? 'VERSION CLIENT (Sans NPT)' : 'VERSION INTERNE (Complète)'"></span>
+                <div class="mt-2 fw-semibold" th:text="'Date : ' + ${report.dateRapport()} + ' (Jour ' + ${report.numeroJour()} + ')'"></div>
+                <div class="small text-muted" th:text="'Statut : ' + ${report.statut().label}"></div>
+            </div>
+        </div>
+
+        <!-- 1. Phases & Services -->
+        <div class="mb-4">
+            <div class="v3-page-kicker mb-2">1. Phases &amp; Prestations</div>
+            <div th:each="ph : ${report.phases()}" class="mb-3">
+                <div class="fw-semibold mb-2 small">
+                    <span th:text="${ph.phaseLibelle()}"></span>
+                    <span th:if="${ph.termineeCeJour()}" class="badge-soft badge-ok ms-2">Terminée ce jour</span>
+                </div>
+                <table class="v3-table v3-table-compact border" th:if="${!#lists.isEmpty(ph.services())}">
+                    <thead>
+                    <tr>
+                        <th>Code</th><th>Désignation</th><th>Unité</th><th class="v3-num">Quantité</th>
+                        <th th:if="${report.includePrices()}" class="v3-num">PU (DA)</th>
+                        <th th:if="${report.includePrices()}" class="v3-num">Montant (DA)</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="s : ${ph.services()}">
+                        <td><code th:text="${s.code()}"></code></td>
+                        <td th:text="${s.designation()}"></td>
+                        <td th:text="${s.unite()}"></td>
+                        <td class="v3-num" th:text="${s.quantite()}"></td>
+                        <td th:if="${report.includePrices()}" class="v3-num" th:text="${#numbers.formatDecimal(s.prixUnitaire(), 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                        <td th:if="${report.includePrices()}" class="v3-num fw-semibold" th:text="${#numbers.formatDecimal(s.montant(), 1, 'WHITESPACE', 2, 'COMMA')}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- 2. Operations -->
+        <div class="mb-4">
+            <div class="v3-page-kicker mb-2">2. Opérations Techniques</div>
+            <table class="v3-table v3-table-compact border" th:if="${!#lists.isEmpty(report.operations())}">
+                <thead><tr><th>Type</th><th>Opération</th><th>Paramètres</th><th>Commentaire</th></tr></thead>
+                <tbody>
+                <tr th:each="op : ${report.operations()}">
+                    <td th:text="${op.typeLibelle()}"></td>
+                    <td class="fw-semibold" th:text="${op.nomOperation()}"></td>
+                    <td class="small">
+                        <span th:each="entry : ${op.parametres()}" class="me-2">
+                            <strong th:text="${entry.key + ':'}"></strong> <span th:text="${entry.value}"></span>
+                        </span>
+                    </td>
+                    <td class="small text-muted" th:text="${op.commentaire()}"></td>
+                </tr>
+                </tbody>
+            </table>
+            <p th:if="${#lists.isEmpty(report.operations())}" class="small text-muted">Aucune opération enregistrée.</p>
+        </div>
+
+        <!-- 3. Lithology -->
+        <div class="mb-4">
+            <div class="v3-page-kicker mb-2">3. Lithologie Traversée</div>
+            <table class="v3-table v3-table-compact border" th:if="${!#lists.isEmpty(report.lithologies())}">
+                <thead><tr><th>De (m)</th><th>À (m)</th><th>Étage</th><th>Nature</th><th>Commentaire</th></tr></thead>
+                <tbody>
+                <tr th:each="l : ${report.lithologies()}">
+                    <td th:text="${l.de()}"></td>
+                    <td th:text="${l.a()}"></td>
+                    <td th:text="${l.etage()}"></td>
+                    <td th:text="${l.nature()}"></td>
+                    <td class="small text-muted" th:text="${l.commentaire()}"></td>
+                </tr>
+                </tbody>
+            </table>
+            <p th:if="${#lists.isEmpty(report.lithologies())}" class="small text-muted">Aucun intervalle lithologique (0 m foré).</p>
+        </div>
+
+        <!-- 4. NPT (INTERNAL ONLY!) -->
+        <div th:if="${report.includeNpt()}" class="mb-4">
+            <div class="v3-page-kicker mb-2" style="color:#991b1b;">4. Temps Non Productifs — NPT (Section Interne)</div>
+            <table class="v3-table v3-table-compact border" th:if="${!#lists.isEmpty(report.npts())}">
+                <thead><tr><th>Cause</th><th>Entité</th><th class="v3-num">Durée (h)</th><th>Commentaire</th></tr></thead>
+                <tbody>
+                <tr th:each="n : ${report.npts()}">
+                    <td th:text="${n.causePath()}"></td>
+                    <td th:text="${n.entite()}"></td>
+                    <td class="v3-num fw-semibold" th:text="${n.dureeHeures()}"></td>
+                    <td class="small text-muted" th:text="${n.commentaire()}"></td>
+                </tr>
+                </tbody>
+                <tfoot>
+                <tr style="background:#f8fafc;"><th colspan="2" class="text-end">Total NPT</th><th class="v3-num" th:text="${report.totalNptHeures() + ' h'}"></th><th></th></tr>
+                </tfoot>
+            </table>
+            <p th:if="${#lists.isEmpty(report.npts())}" class="small text-muted">Aucun NPT enregistré.</p>
+        </div>
+
+        <!-- 5. Imprevus -->
+        <div class="mb-4">
+            <div class="v3-page-kicker mb-2">Imprévus / Stand-by</div>
+            <table class="v3-table v3-table-compact border" th:if="${!#lists.isEmpty(report.imprevus())}">
+                <thead><tr><th>Type d'imprévu</th><th>Responsable</th><th class="v3-num">Heures</th><th class="v3-num">Impact délai (j)</th><th>Commentaire</th></tr></thead>
+                <tbody>
+                <tr th:each="i : ${report.imprevus()}">
+                    <td th:text="${i.typeImprevu()}"></td>
+                    <td th:text="${i.responsable()}"></td>
+                    <td class="v3-num" th:text="${i.dureeHeures()}"></td>
+                    <td class="v3-num" th:text="${i.joursImpactDelai()}"></td>
+                    <td class="small text-muted" th:text="${i.commentaire()}"></td>
+                </tr>
+                </tbody>
+            </table>
+            <p th:if="${#lists.isEmpty(report.imprevus())}" class="small text-muted">Aucun imprévu signalé.</p>
+        </div>
+
+        <div class="border-top pt-3 small" style="border-color:#e2e8f0 !important;">
+            <strong>Remarques :</strong> <span th:text="${report.remarques() != null ? report.remarques() : '—'}"></span>
+            <div class="mt-2 text-muted">
+                Saisi par : <strong th:text="${report.auteur()}"></strong> ·
+                Validé par : <strong th:text="${report.validateur() != null ? report.validateur() : 'En attente'}"></strong>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
